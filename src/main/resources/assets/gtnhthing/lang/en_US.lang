@@ -1,0 +1,158 @@
+item.wcwt.name=Wireless Comprehensive Work Terminal
+wcwt.nei.outputsDropped=%d output(s) did not fit the pattern's 3 output slots - add them by hand before encoding
+wcwt.nei.fluidUnknown=%d fluid input(s) did not become fluid stacks - check the pattern before encoding
+gui.gtnhthing.processing_merge.on=Merge materials: on
+gui.gtnhthing.processing_merge.off=Merge materials: off
+gui.gtnhthing.processing_merge.desc.on=Identical inputs are merged into one cell
+gui.gtnhthing.processing_merge.desc.off=Identical inputs stay in separate cells
+gui.gtnhthing.area.crafting=Crafting Area
+gui.gtnhthing.area.encoding=Pattern Encoding Area
+gui.gtnhthing.area.batch=Batch Processing Area
+gui.gtnhthing.area.caching=Pattern Caching Area
+gui.gtnhthing.area.management=Management
+gui.gtnhthing.management.search=Provider Search
+gui.gtnhthing.management.mapping=Mapping Key
+gui.gtnhthing.management.clear=Right-click to clear
+gui.gtnhthing.management.add=Add
+gui.gtnhthing.management.reload=Reload
+gui.gtnhthing.management.delete=Delete
+gui.gtnhthing.management.manage=Manage
+gui.gtnhthing.management.added=Mapping saved
+gui.gtnhthing.management.failed=Mapping failed
+gui.gtnhthing.management.reloaded=Mappings reloaded
+gui.gtnhthing.management.deleted=Removed %s mapping(s)
+gui.gtnhthing.multiplier.swap=Cycle main output
+gui.gtnhthing.multiplier.times2=Multiply all amounts by 2
+gui.gtnhthing.multiplier.times3=Multiply all amounts by 3
+gui.gtnhthing.multiplier.times5=Multiply all amounts by 5
+gui.gtnhthing.multiplier.equals1=Reduce to the smallest ratio
+gui.gtnhthing.multiplier.divide2=Divide all amounts by 2
+gui.gtnhthing.multiplier.divide3=Divide all amounts by 3
+gui.gtnhthing.multiplier.divide5=Divide all amounts by 5
+gui.gtnhthing.batch.multiplier=Multiplier
+gui.gtnhthing.batch.item=Item substitution
+gui.gtnhthing.batch.be=Can be substituted
+gui.gtnhthing.batch.item.tip=Toggle the substitution flag on every cached crafting pattern
+gui.gtnhthing.batch.be.tip=Toggle the "can be substituted" flag on every cached crafting pattern
+gui.gtnhthing.management.added2=Mapping added: %s -> %s
+gui.gtnhthing.upload.success=Pattern uploaded to %s
+gui.gtnhthing.upload.failed=Upload failed: %s
+gui.gtnhthing.upload.nokey=No recipe key, search word or selected provider - nothing says where it goes
+gui.gtnhthing.upload.nomapping=No mapping for %s - add one in the management area first
+gui.gtnhthing.upload.duplicate=That pattern is already in %s
+gui.gtnhthing.provider_select.title=Provider Select
+gui.gtnhthing.provider_select.pick_title=Pick a Provider
+gui.gtnhthing.provider_select.hint=Click a provider to upload; Shift-click pins it
+gui.gtnhthing.provider_select.page=Page %s / %s  (%s)
+gui.gtnhthing.provider_select.auto_upload=Auto-upload on unique match: %s
+gui.gtnhthing.provider_select.on=on
+gui.gtnhthing.provider_select.off=off
+gui.gtnhthing.provider_select.auto_uploading=Unique match, uploading
+gui.gtnhthing.mapping.title=Recipe Type Mappings
+gui.gtnhthing.mapping.filter=Filter
+gui.gtnhthing.mapping.key=Mapping
+gui.gtnhthing.mapping.value=Provider
+gui.gtnhthing.mapping.save=Save
+gui.gtnhthing.mapping.pick=Pick provider
+gui.gtnhthing.mapping.new=New
+gui.gtnhthing.mapping.delete=Delete selected
+gui.gtnhthing.mapping.reload=Reload
+gui.gtnhthing.mapping.page=Page %s / %s  (%s rows)
+gui.gtnhthing.mapping.required=Mapping and provider are both required
+gui.gtnhthing.mapping.save_failed=Save failed
+gui.gtnhthing.mapping.saved=Saved
+gui.gtnhthing.mapping.delete_failed=Delete failed
+gui.gtnhthing.mapping.deleted=Deleted
+gui.gtnhthing.mapping.reloaded=Reloaded
+gui.gtnhthing.upload.cache=Uploaded %s pattern(s) to %s
+gui.gtnhthing.upload.cache.none=No cached pattern to upload to %s
+
+# Tooltips of the four pattern-management switches
+gui.gtnhthing.management.display_mode=Switch provider display mode: %s
+gui.gtnhthing.management.display_mode.all=All providers
+gui.gtnhthing.management.display_mode.visible=Visible providers
+gui.gtnhthing.management.display_mode.not_full=Providers with room
+gui.gtnhthing.management.slots.shown=Hide pattern slots
+gui.gtnhthing.management.slots.hidden=Show pattern slots
+gui.gtnhthing.management.search_mode=Switch search mode: %s
+gui.gtnhthing.management.search_mode.out=Current: outputs
+gui.gtnhthing.management.search_mode.in=Current: inputs
+gui.gtnhthing.management.search_mode.both=Current: inputs + outputs
+gui.gtnhthing.management.auto_upload.on=Upload patterns automatically: on
+gui.gtnhthing.management.auto_upload.off=Upload patterns automatically: off
+
+# The four buttons right of the 3x3 manual grid
+gui.gtnhthing.craft.clear.grid=Clear grid (into network)
+gui.gtnhthing.craft.clear.inventory=Clear to inventory
+gui.gtnhthing.craft.item_sub.on=Item substitution: on
+gui.gtnhthing.craft.item_sub.off=Item substitution: off
+gui.gtnhthing.craft.fluid_sub.on=Fluid substitution: on
+gui.gtnhthing.craft.fluid_sub.off=Fluid substitution: off
+
+# The toolbar's enlargement switch
+gui.gtnhthing.management.expand.on=Pattern management: expanded over the pattern cache
+gui.gtnhthing.management.expand.off=Pattern management: expand
+
+# NEI's recipe-screen hammer (pulls the materials into the manual 3x3)
+gui.gtnhthing.nei.hammer.tooltip=Pull the materials into the crafting grid
+gui.gtnhthing.nei.hammer.craftable=The network can make these, but holds none
+gui.gtnhthing.nei.hammer.missing=Missing materials
+
+# Shift+encode: take the last uploaded pattern back
+gui.gtnhthing.upload.undo.done=Took the last uploaded pattern back from %s
+gui.gtnhthing.upload.undo.nothing=No uploaded pattern to take back
+gui.gtnhthing.upload.undo.gone=The pattern is no longer where it was uploaded
+gui.gtnhthing.upload.undo.done.eco=Took the last uploaded pattern back out of ECO's pattern storage
+
+# The three header switches (1.21's item / fluid / other presets)
+gui.gtnhthing.type.items.on=Items: ON
+gui.gtnhthing.type.items.off=Items: OFF
+gui.gtnhthing.type.fluids.on=Fluids: ON
+gui.gtnhthing.type.fluids.off=Fluids: OFF
+gui.gtnhthing.type.others.on=Essentia: ON
+gui.gtnhthing.type.others.off=Essentia: OFF
+
+# 1.21 wireless terminal cards: AE2WTLib magnet / quantum bridge, AE2 1.21 energy card
+# Flavour lines are AE2WTLib's *.desc verbatim. The energy card has no such line in 1.21 - its
+# tooltip is just the generated "machine (limit)" list, built the way 1.7.10's ItemMultiMaterial
+# does it, so there is no .tip key for it here.
+item.wcwt_magnet_card.name=Magnet Card
+item.wcwt_magnet_card.tip=Magnet upgrade for the Wireless Crafting Terminal
+item.wcwt_quantum_bridge_card.name=Quantum Bridge Card
+item.wcwt_quantum_bridge_card.tip=Allows wireless terminals to connect to a quantum bridge, allowing for unlimited range
+item.wcwt_energy_card.name=Energy Card
+
+gui.gtnhthing.settings.title=Wireless Terminal Settings
+gui.gtnhthing.settings.magnet_section=Magnet Settings
+gui.gtnhthing.settings.pick_block=Pick Block
+gui.gtnhthing.settings.craft_if_missing=Craft if Missing
+gui.gtnhthing.settings.restock=Restock
+gui.gtnhthing.settings.magnet=Magnet
+gui.gtnhthing.settings.pickup_to_me=Pickup to ME
+gui.gtnhthing.settings.other_section=Other Settings
+gui.gtnhthing.settings.upload_fallback=Upload failure falls back to the editor slot first
+gui.gtnhthing.settings.multiplier_editor=Batch multiplier also applies to the editor pattern
+gui.gtnhthing.settings.auto_workspace=Switch manual workspace when pulling a recipe
+gui.gtnhthing.settings.expand_toolkit=Expand the toolkit in the management area
+gui.gtnhthing.settings.toolkit_hotbars=Show the toolkit hotbars
+gui.gtnhthing.settings.back=Back to Terminal
+
+# 1.21 AE2WTLib magnet filter page
+gui.gtnhthing.magnet.title=Magnet Filter
+gui.gtnhthing.magnet.no_card=No magnet card installed
+gui.gtnhthing.magnet.pickup_filter=Pickup Filter: %s
+gui.gtnhthing.magnet.insert_filter=Insert Filter: %s
+gui.gtnhthing.magnet.whitelist=Whitelist
+gui.gtnhthing.magnet.blacklist=Blacklist
+gui.gtnhthing.magnet.copy_up=Copy to Pickup
+gui.gtnhthing.magnet.copy_down=Copy to Insert
+gui.gtnhthing.magnet.switch=Switch Filters
+
+# 1.21 magnet hotkey (default M)
+key.categories.gtnhthing=Wireless Terminal
+key.gtnhthing.magnet=Toggle Magnet Card
+gui.gtnhthing.magnet.hotkey=Magnet Card: %s
+gui.gtnhthing.settings.magnet.off=Off
+gui.gtnhthing.settings.magnet.inv=Pickup to Inventory
+gui.gtnhthing.settings.magnet.me=Pickup to ME
+gui.gtnhthing.settings.magnet.me_no_magnet=Magnet Off, Pickup to ME

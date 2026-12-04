@@ -1,0 +1,105 @@
+========================================================
+交接说明：AE2-WCWT 1.7.10 移植 —— 样板倍增 SWAP("⇄") 图标
+生成时间：2026-12-02 14:41
+工程根目录：D:/GTNH Thing
+========================================================
+
+一、任务是什么
+--------------------------------------------------------
+把 AE2 Wireless Crafting Terminal 的 1.21 附属（AE2-WCWT）移植成 1.7.10 的 GTNH mod。
+本次只处理一个点：GUI 里"样板倍增"那 8 个 17x16 小按钮中的第 1 个，
+标签是字符 U+21C4 "⇄"（双向箭头），显示位置一直"歪"（不居中）。
+
+最终实现只做了一件事：把该字符的绘制坐标调对。字符本身、贴图、图标全部没动。
+
+二、这个项目必须遵守的硬规则（不要违反）
+--------------------------------------------------------
+1. 只准复制 1.21 的真实资源与真实布局。禁止自绘图标/符号，禁止自己发明沟槽、边框、滚动条。
+2. 判断对错的唯一依据：1.21 源码 ref/AE2-WCWT/（Java + screens JSON），
+   其次是 tools/ 里的逐像素测量。不要凭感觉调像素、不要连改几版试。
+3. 说"资源不存在"之前必须先解包验证（jar → 贴图/字体页 → 数像素），不许凭印象断言。
+4. 位置类问题只认实测（截图逐像素），不许用 (高 - 字高)/2 这类公式推算后就当结论。
+5. 构建链：./gradlew spotlessApply → ./gradlew build → ./gradlew runClient。
+   禁止启动 PCL 实例（D:/minecraft/...），"启动游戏"只指 Gradle dev 客户端。
+
+三、结论（都是量出来的，可直接用）
+--------------------------------------------------------
+字形是否存在：存在。GTNH 2.9.0.jar 内
+  assets/minecraft/textures/font/unicode_page_21.png
+  U+21C4 在 cell(col=4,row=12)，墨迹 20 个非透明像素，设计尺寸 宽6 x 高11。
+所以"1.7.10 没有这个字"的说法是错的（我犯过这个错）。
+
+但在游戏里实际渲染出来的是：墨迹框 7x6（不是 6x11），
+  · 墨迹左上角 == drawString 传入的 (x, y)，偏移为 0；
+  · FontRenderer.getStringWidth("⇄") 返回 9，比墨迹宽 2px，
+    所以用"公共居中公式"会把字形往左推；
+  · 平台贴图 wcwt_states.png 取 (192,160) 普通 / (224,160) 悬停，各 17x16。
+
+底板内部行结构（这就是"歪"的根因）：
+  普通态：(0)深色外框 (1)浅边 (2..11)填充 (12)浅高光 (13..14)阴影 (15)深色外框
+  悬停态：(0)透明 (1)深色边 (2)浅高光 (3..12)填充 (13)浅高光 (14)阴影 (15)深色外框
+  注意：填充区中线比 16px 的几何中心高 1 行（上面只占 1 行、下面占了高光+2阴影+边框）。
+  所以按 (16-6)/2 = 5 摆会低 1 行。实测截图：上方留 11 img px、下方只留 4 img px（4 倍图）。
+
+最终数值：标签绘制在
+  x = buttonX + 5       // 7px 墨迹在 17px 宽度里左右各留 5
+  y = buttonY + 4       // 6px 墨迹在填充区里上下各留 2 行
+  hover 时 y 再 +1（悬停贴图自身内容已下移 1 行，文字必须同步）
+  使用 drawString（不加阴影）：1px 笔画会被 0x3F3F3F 的投影从缝隙里透出来糊成一坨。
+
+四、代码位置与最终形态
+--------------------------------------------------------
+文件：src/main/java/com/gtnhthing/client/gui/GuiWcwtMultiplierButton.java
+类：GuiWcwtMultiplierButton（17x16，8 档 Type：SWAP / TIMES_2..5 / EQUALS_1 / DIVIDE_2..5）
+
+drawButton() 里的关键分支（现状）：
+
+    final String label = this.type.display();
+    final int color = hover ? LABEL_HOVER : LABEL_NORMAL;
+    if (this.type == Type.SWAP) {
+        mc.fontRenderer.drawString(label, this.xPosition + 5,
+            this.yPosition + 4 + (hover ? 1 : 0), color);
+    } else {
+        final int textX = this.xPosition + (WIDTH - mc.fontRenderer.getStringWidth(label)) / 2;
+        final int textY = this.yPosition + (HEIGHT - mc.fontRenderer.FONT_HEIGHT) / 2;
+        mc.fontRenderer.drawStringWithShadow(label, textX, textY + (hover ? 1 : 0), color);
+    }
+
+其余 7 档仍走通用公式（×2/÷2 等），未改动。
+
+五、我踩过的三个坑（别重复）
+--------------------------------------------------------
+坑 1：先断定"1.7.10 没有 U+21C4"，然后用 drawRect 拼了 8x6 像素箭头。
+      → 用户明确禁止自绘。字形本来就存在，只是没量。已全部删除。
+坑 2：改注释写"字形在 16x16 cell 里下偏 3px"，于是 textY - 3。
+      实际 cell 里墨迹从第 0 行就开始，-3 把字顶到了上边框上。
+坑 3：改成 (16-9)/2 的思路 + 固定 (5,5)，看似"上下各 5"，
+      但底板填充区本身不居中，结果实际是上 2.75 行 / 下 1 行，仍然偏低。
+
+六、下一次怎么验证（不到 1 分钟）
+--------------------------------------------------------
+1) ./gradlew spotlessApply build 通过 → ./gradlew runClient
+2) 打开 WCWT 界面，鼠标悬停第 1 个倍增按钮（变浅蓝）
+3) 截图后用像素法量（别目测）：
+   按精确填充色 #9cd3ff（悬停态）扫出填充区 bbox，
+   再在 bbox 内扫非填充色得到字形 bbox，
+   两边的留白应当 上 == 下、左 == 右（当前目标：上下各 2 行、左右各 3 行）。
+4) 注意：截图可能是非整数倍缩放（窗口被拉伸），不要假设 4x。
+   上面"填充色 bbox + 字形 bbox 差值"的方法不受缩放影响。
+
+七、环境速查
+--------------------------------------------------------
+JDK8 + GTNH blowdryer（Gradle）
+AE2 rv3-beta-1095-GTNH / AE2FC 1.5.116-gtnh / GTNHLib
+构建产物：build/libs/gtnhthing-0.1.47.jar
+版本号规则：每打包交付一次 modVersion +0.0.1（build.gradle.kts 第 6 行 extra["modVersion"]），
+            本地自测反复 build 不要动版本号。
+参考坐标：tools/wcwt121（1.21 附属）、ref/AE2-WCWT（1.21 源码）、
+          tools/IconButton.java、tools/VerticalButtonBar.java
+
+八、遗留 / 可继续
+--------------------------------------------------------
+· 本次只调了 SWAP 一档的位置，其余 7 档若也嫌偏，同样要用"填充色 bbox"法量，不要靠公式。
+· 该 mod 的 GUI 里所有图标位置都应以 1.21 资源和逐像素测量为准，
+  历史教训（见项目 MEMORY.md 铁律）里还有：滚动条必须与 1.21 共用一根、
+  左侧按钮栏挂在窗口外侧等，改动前先看那份记录。

@@ -1,0 +1,55 @@
+package com.gtnhthing;
+
+import net.minecraftforge.common.MinecraftForge;
+
+import com.gtnhthing.inventory.InventoryHandler;
+import com.gtnhthing.proxy.CommonProxy;
+
+import cpw.mods.fml.common.Mod;
+import cpw.mods.fml.common.SidedProxy;
+import cpw.mods.fml.common.event.FMLInitializationEvent;
+import cpw.mods.fml.common.event.FMLPostInitializationEvent;
+import cpw.mods.fml.common.event.FMLPreInitializationEvent;
+import cpw.mods.fml.common.network.NetworkRegistry;
+
+/**
+ * GTNH Thing — AE2 addon collection for GTNH 2.9.x (MC 1.7.10).
+ *
+ * <p>
+ * Design rule: extend AE2's own API/implementation classes instead of reimplementing anything AE2
+ * already provides (parts, cells, storage handlers, GUIs, packets).
+ */
+@Mod(
+    modid = GTNHThing.MODID,
+    name = GTNHThing.NAME,
+    version = Tags.VERSION,
+    dependencies = "required-after:appliedenergistics2;required-after:ae2fc",
+    acceptedMinecraftVersions = "[1.7.10]")
+public class GTNHThing {
+
+    public static final String MODID = "gtnhthing";
+    public static final String NAME = "GTNH Thing";
+
+    @Mod.Instance(MODID)
+    public static GTNHThing instance;
+
+    @SidedProxy(clientSide = "com.gtnhthing.proxy.ClientProxy", serverSide = "com.gtnhthing.proxy.CommonProxy")
+    public static CommonProxy proxy;
+
+    @Mod.EventHandler
+    public void preInit(FMLPreInitializationEvent event) {
+        proxy.preInit();
+        MinecraftForge.EVENT_BUS.register(this);
+    }
+
+    @Mod.EventHandler
+    public void init(FMLInitializationEvent event) {
+        NetworkRegistry.INSTANCE.registerGuiHandler(instance, new InventoryHandler());
+        proxy.init();
+    }
+
+    @Mod.EventHandler
+    public void postInit(FMLPostInitializationEvent event) {
+        proxy.postInit();
+    }
+}

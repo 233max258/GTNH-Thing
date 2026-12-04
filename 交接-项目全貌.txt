@@ -1,0 +1,312 @@
+================================================================
+GTNH Thing —— 项目全貌交接（给接手的人 / AI）
+生成时间：2026-12-02 14:45
+修订时间：2026-12-02 14:50（校正 3 处过时描述；补第 11 节「工程化现状」）
+当前版本：0.1.47（build.gradle.kts 第 6 行）
+工程根目录：D:/GTNH Thing
+================================================================
+
+0. 三条命令先跑通
+----------------------------------------------------------------
+构建：  ./gradlew spotlessApply build      （产物 build/libs/gtnhthing-0.1.47.jar）
+启动：  ./gradlew runClient                 （dev 客户端，"启动游戏"只指这个）
+注意：  禁止启动 PCL 的 GTNH 实例；只有用户逐字说"实机"时才碰
+        D:/minecraft/.minecraft/versions/GTNH 2.9.0
+
+1. 项目定位
+----------------------------------------------------------------
+GTNH Thing = AE2 附属合集，目标是把这个附属在 1.7.10 GTNH 2.9.x 上跑起来：
+
+    AE2-WCWT（1.21 的无线综合工作终端 WCWT）的 1.7.10 移植版
+
+设计原则（写在 GTNHThing.java 头部）：
+    尽量继承 AE2 自己的实现，不重写 AE2 已有的东西。
+继承链：
+    ItemWcwt -> ItemBaseWirelessTerminal
+    WcwtInventory -> BaseWirelessInventory implements ICraftingTerminal
+    ContainerWcwt -> ContainerCraftingTerm
+    GuiWcwt -> GuiCraftingTerm（ME 列表、搜索、repo 全部沿用 AE2）
+
+2. 代码地图（src/main/java/com/gtnhthing）
+----------------------------------------------------------------
+GTNHThing.java                  mod 主类：注册、代理、网络、配方
+item/ItemWcwt.java              无线终端物品本身（电力、距离、NBT、绑定网格）
+inventory/
+  WcwtInventory.java            终端宿主，把 grid/power/pins/magnet 全交给 AE2
+  InventoryHandler.java         Forge GUI 通道；id = guiType<<3 | side；物品槽位号塞在 x 里
+  PatternProviderTracker.java   扫网络上的样板供应器，喂给界面
+  gui/GuiType.java              GUI id 枚举（目前只有物品宿主终端）
+  gui/IGuiFactory.java          client/server 成对的 GUI 工厂（照 AE2FC 的写法）
+  gui/ItemGuiFactory.java       用槽位号找回物品、建 Container/Gui
+container/ContainerWcwt.java    槽位、shift-click、编码、替换开关、倍增全部委托 AE2
+client/gui/
+  GuiWcwt.java                  主界面（3392 行 / 117 个方法，最大的文件）
+  GuiWcwtButton.java            1.21 工具栏按钮（16x16 图标 + 18x20 底板）
+  GuiWcwtIconButton.java        1.21 编码区小按钮（8x8，半尺寸）
+  GuiWcwtMultiplierButton.java  批处理区 8 个倍率按钮（17x16），含 ⇄ 那一档
+  GuiWcwtMergeButton.java       "合并材料"开关（8x8）
+  GuiWcwtCraftButton.java       手动合成区 4 个 8x8（清空/存回/替换 x2）
+  GuiWcwtRadio.java             批处理区两个属性开关
+  GuiWcwtModeTab.java           编码区模式 tab（21 高，水平样式）
+  GuiWcwtBackButton.java        AE2 返回 tab（20x20 底板 + 16x16 箭头）
+  GuiWcwtExpandButton.java      管理区展开开关（1.21 无此控件，只有配置项
+                                expandToolkitInManagementArea；本控件取自 1.7.10 WTCT 的
+                                mgmtExpandToggle：18x20 底板 + 14x14 复选框，不自绘）
+  GuiCraftingStatusButton.java  合成状态 tab（1.21 TabButton Style.BOX）
+  PatternManagementPanel.java   样板管理区（列表 + 工具条 + 4 个开关）
+  GuiProviderSelectScreen.java  供应器选择（照 1.7.10 WTCT）
+  GuiRecipeTypeMappingScreen.java 配方类型映射管理（照 1.7.10 WTCT）
+  SlotHighlight.java            槽位悬停高亮（1.21 原文）
+  VirtualSlotHighlight.java     替换 AE2 虚拟槽的白色蒙层（关键）
+network/
+  WcwtNetwork.java              本 mod 唯一通道（SimpleNetworkWrapper，包 id 0，Side.SERVER）
+  PacketWcwtAction.java         通用动作包：name + int + 可选 NBT，服务端按 name 分派
+                                实际只有 9 个 name（2026-12-02 逐条核对源码，
+                                旧版文档里 back/crafting/smelting/stash/... 那串已作废）：
+                                    Crafting.ClearToPlayer
+                                    PatternManagement.Upload
+                                    PatternManagement.UploadCache
+                                    PatternManagement.OpenUi
+                                    PatternManagement.Context
+                                    PatternManagement.AutoUpload
+                                    PatternManagement.Expand
+                                    PatternManagement.Multiplier
+                                    PatternManagement.BatchSubstitution
+                                handler 只认 ContainerWcwt，别的容器直接丢弃（防过期界面乱驱动）
+integration/
+  NeiIntegration.java           教 NEI 把配方丢进编码区（按 handler ident 解析）
+  NeiSearchFill.java            F 键 / 左右键点物品 → 填终端搜索框
+  NeiText.java                  物品名 / 搜索串的两种转换
+  TooltipProbe.java             探针：每种 NBT 只打一次 tooltip 文本
+util/
+  PatternMappingStore.java      样板映射表（配方键 <-> 中文名），来自 ExtendedAE Plus
+  RecipeFamilies.java           配方键 / 供应器名 → 机器族
+proxy/ClientProxy, CommonProxy 客户端注册（NEI handler 等）
+coremod/mixin/PackageMarker.java 占位；mixins.gtnhthing.json 里三个列表都是空的
+                                ⇒ 本项目目前不用 mixin，别以为有
+
+3. 功能清单（按界面区域）
+----------------------------------------------------------------
+左侧竖排按钮栏（7 个，挂在窗口外侧）
+    无线终端 / 合成状态 / 模式切换 / 搜索 / 标记 / 上传 / 展开
+    位置与外观严格按 1.21 VerticalButtonBar + IconButton，数值见第 4 节
+
+物品区（ME 列表）
+    完全复用 AE2 的 repo/搜索/排序；滚轮 = 1.21 的 Scrollbar.BIG（12x15）
+    标记(pin)行、幽灵槽、悬停高亮（SlotHighlight 统一）
+
+编码区
+    3x3 网格 / 输出 / 预览 / 模式 tab（合成 / 处理）
+    处理模式：输入 3 列 x N 行 + 输出 1 列，**只共用一根滚动条**
+    小按钮：清空、合并材料、替换开关
+    编码按钮 = 1.21 WHITE_ARROW_DOWN，用 drawFG 覆盖绘制（在 drawScreen 里画会被物品压住）
+
+批处理区（1.21 的 Batch）
+    8 个 17x16 倍率按钮（⇄ / ×2 / ×3 / ×5 / =1 / ÷2 / ÷3 / ÷5）
+    两个属性单选（物品 / 流体）
+    合并材料开关
+
+手动合成区
+    3x3 网格 + 结果槽 + 盔甲栏 + 玩家模型
+    右侧 4 个 8x8：清空网格(MOVE_REGION) / 存回背包(shift-click) / 物品替换 / 流体替换
+
+样板区
+    空白样板槽 / 已编码样板槽（带幽灵框）
+    样板管理区（可展开覆盖缓存区）：供应器列表、搜索框、映射框、
+    4 个文字按钮（管理 / 添加 / 删除 / 重新载入）、4 个开关
+    （自动上传 / 显示模式 / 搜索模式 …）
+
+上传体系
+    自动上传、按 NEI 上传、配方键强制、查重、无映射拒绝上传
+    （参考 D:/GTNH开发/Wtct-1.7.10，同作者的 1.7.10 版本，是最权威的 1.7.10 参考）
+
+NEI 集成
+    配方一键填充编码区（修过 "Mismatch Crafting Grid"）
+    数量不丢失、产物不被静默丢弃、流体单独处理
+    F 键 / 点击物品填搜索框
+
+4. 不可随便改的坐标常量（用户已确认过）
+----------------------------------------------------------------
+窗口
+    宽 355：0..352 填充、353 白高光、354 深外线
+    LIST_X=8 LIST_Y=19 / CRAFT_X=79 CRAFT_Y=75 / RESULT_X=149 RESULT_Y=93
+    INVENTORY_X=8,Y=204 / HOTBAR_X=8,Y=262 / SEARCH_X=241 / SCROLLBAR_X=336
+    高度 = 17 header + rows*18 + 235（BOTTOM_H=235 = 1.21 bottom 段高度）
+    RESERVED=137 ⇒ 5 行时 ySize=342
+    sheet 行 = bottomTop + (texY-53)，bottomTop = 17 + rows*18（与 ySize 无关）
+
+左侧按钮栏（1.21 VerticalButtonBar）
+    锚点 style JSON: verticalToolbar {left:3, top:1}
+    x = guiLeft - 15，y = guiTop + 3，节距 22
+    18x20 底板画在 x-1，覆盖 guiLeft-16 .. guiLeft+1（压住最左两列，不能留缝）
+    背板 vertical_buttons_bg.png 21x26，原宽不拉伸：
+        x = guiLeft-19，y = guiTop，w = 21，h = n*22+6（7 钮 = 160）
+        九宫格：上 2 行、下 3 行、中间 21 行纵向拉伸
+    按钮下方什么都不画
+
+按钮外观（1.21 IconButton.renderWidget 原文）
+    yOffset = hovered ? 1 : 0
+    bg = hovered ? HOVER : focused ? FOCUS : BACKGROUND
+    底板 (x-1, y+yOffset, 18, 20)，图标 (x, y+1+yOffset)
+    三格：176 灰 / 212 浅蓝 hover / 194 浅蓝 focus（1.7.10 不会有 focus）
+    没有"按下态"，别自己加
+
+槽位
+    bottomSlotY = bottomTop + (sheetY - 1 - 53)
+    贴图实测：白 202 / 深 203 / 内部 204..218 共 15 行
+    样板槽 BLANK/ENCODED = anchorY(223)/anchorY(199)（不带 +1）
+    3x3/结果/预览用 slotAnchorY(+1)
+    手里拿着终端开界面时，占用那一格是 appeng.container.slot.SlotDisabled，
+    repositionSlot 必须处理它（见第 7 节第 6 条）
+
+倍率按钮 ⇄（2026-12-02 定案）
+    平台 17x16，贴图 wcwt_states.png (192,160) 普通 / (224,160) 悬停
+    字符 U+21C4 存在（unicode_page_21.png），但渲染出来墨迹只有 7x6，
+    墨迹左上角 == drawString 坐标，getStringWidth 返回 9
+    标签位置：x+5, y+4（hover 再 +1），用 drawString 不加阴影
+    原因：底板填充区不在几何中心（上 1 行高光、下 1 行高光 + 2 行阴影 + 边框），
+    按 (16-6)/2=5 摆会低 1 行
+
+5. 数据流
+----------------------------------------------------------------
+客户端点按钮 -> PacketWcwtAction(name,int,tag) -> 服务端 ContainerWcwt 按 name 分派
+样板管理区：PatternProviderTracker 收集供应器 -> 面板渲染 -> 动作带 provider id 回服务端
+NEI 填充：NeiIntegration 按 GuiWcwt 的 screen class 注册 handler -> 直接写编码槽
+上传：映射表 PatternMappingStore + RecipeFamilies 判定机器族 -> 拒绝无映射/重复样板
+
+6. 1.21 事实清单（都是解包/读源码确认过的，别再猜）
+----------------------------------------------------------------
+物品区滚轮 = Scrollbar.BIG
+    MEStorageScreen: addScrollBar("scrollbar", Scrollbar.BIG)
+    贴图 ae2:textures/gui/sprites/big_scroller(.disabled).png 12x15
+    不是原版 creative_inventory/scroller
+    偏移 (cur-min)*(height-15)/range，range=0 用 disabled 图
+处理模式只有一根滚动条（processingPatternModeScrollbar）
+    left 183, bottom 216, height 52
+    输入和输出共用同一个 scroll 值：
+        输入 effectiveRow = i/3 - scroll
+        输出 effectiveRow = i - scroll
+    maxScroll = inputs.size()/3 - 3，setRange(0,maxScroll,3)
+    setVisible(processing && maxScroll > 0)
+手动合成区 4 个 8x8
+    left 134 / 144；anchorY(214) 清空网格 / 存回背包；anchorY(204) 物品/流体替换
+清空网格用 InventoryAction.MOVE_REGION 发一次即可（doAction 会扫全部同类槽）
+InventoryAction.SHIFT_CLICK 不是"存回背包"，它是"从网络抽一组"
+
+7. 踩过的坑（按疼痛程度排序，别再重复）
+----------------------------------------------------------------
+1) 自绘图标。用户三令五申：只准用 1.21 的真实资源和真实布局。
+   案例：⇄ 我以为是缺字，用 drawRect 拼了 8x6 箭头 → 被骂。
+   真相：字形存在，只是位置没量对。
+2) 说"资源不存在"之前必须解包验证（jar → 贴图/字体页 → 数像素）。
+3) 位置类问题只认实测。不许用 (高-字高)/2 这类公式推完就当结论；
+   贴图填充区经常不在几何中心（⇄ 就栽在这）。
+   实测技巧：按精确填充色扫 bbox，再在 bbox 内扫非填充色得字形 bbox，
+   两边差值就是真实留白；这个方法不受截图缩放倍数影响。
+4) 不要假设截图像素是 4 倍。窗口被拉伸时是非整数倍，用"颜色 bbox 相对差"来算。
+5) 槽位"改了没反应"→ 第一件事打印该槽真实类名。只认 SlotPlayerInv 是不够的，
+   手里拿着终端时那一格是 SlotDisabled。探针禁止 break，必须打全所有槽。
+6) 用户明确给的指令（"往上移动 1px"）不许被自己的像素推断推翻；
+   要推翻必须有日志或实机证据。
+7) 不要自己发明 UI 元素。给处理模式多加一根滚动条是典型反例。
+   凡"加一根/加一块"的想法，先问 1.21 有没有；没有就不许加。
+8) 1.7.10 blit 用的是"当前绑定的贴图"，管理区逐格绘制必须每格 bind，
+   否则图像泄露到 NEI；整块绘制要用 GL 状态密封。
+9) 虚拟槽不是 MC Slot：物品区/编码区的悬停高亮必须自己判定 18x18 单元格；
+   AE2 会画白色蒙层，唯一可行解是换掉虚拟槽实例（VirtualSlotHighlight）。
+10) 高亮必须在 drawFG 末尾画，不能画在 drawScreen 之后（否则压住 tooltip）。
+    高亮发暗是因为没关 GL_LIGHTING。
+11) 编码按钮在 drawScreen 里画会被物品压住，改用 drawFG 覆盖绘制。
+12) 手动合成"冷却"/输出被清空：根因是合成过程中反复重算并清空输出槽；
+    以及原版 clickType 6 被 AE2 丢弃。
+13) drawFG 是"窗口坐标"，不要再加 offsetX（曾经因此整体偏 34px）。
+14) 窗口高度少 1px（234 写成 235）会让所有 anchorY(bottom) 元素整体高 1px。
+
+8. 版本历史（节选，完整记录在 .workbuddy/memory/ 每日日志）
+----------------------------------------------------------------
+0.1.1   性能修复 + 探测日志（唯一一次装到实机 mods 目录的版本）
+0.1.2-0.1.3  第三方上传按钮归位
+0.1.5-0.1.8  打开耗时探针、移除 GTNotLeisure 装配矩阵按钮、物品闪现探针
+0.1.9-0.1.13 无法编码排查、NEI 配方填充、编码按钮点击不到
+0.1.14-0.1.15 NEI 数量/产物丢失、合成网格不匹配
+0.1.19  撤掉自加的第二根滚动条，改 1.21 一根公用
+0.1.20  "无效样板" = 合成样板被写成 81 个输入
+0.1.21  左侧按钮动画严格照 1.21（去掉自加按下态）
+0.1.22  空白/已编码样板槽从来没创建过 → 补上
+0.1.23  批处理区补全 → 实机
+0.1.24-0.1.28 倍率/替换/开关真生效、两个单选、崩溃修复
+0.1.29  滚轮偏移两处根因
+0.1.30  管理区无法取出样板
+0.1.31-0.1.41 上传体系、NEI 上传、光标闪烁、映射/中文名、禁止无映射上传、
+         NEI 联动、主滚轮换 1.21 原生贴图
+0.1.42-0.1.44 编码按钮改 ARROW_DOWN / WHITE_ARROW_DOWN
+0.1.45  上传限制真正生效（查重 + 配方键强制）
+0.1.46  聊天名本地化、标记栏铺满、合成卡顿
+0.1.47  拼音搜索结论（NECh 全局改字节码，本 mod 不写代码）+ 鼠标手势（MouseTweaks）
+        批次；同日 14:15 又修了 ⇄ 位置（x+5, y+4）
+
+9. 当前状态 / 待办
+----------------------------------------------------------------
+· 0.1.47 已构建（14:15，含 ⇄ 位置修正），但实机 mods 目录里装的是 12:48 那版 0.1.47
+· ⇄ 位置只差"实机看一眼上下留白是否 2:2"，其余 7 档倍率按钮没动
+· 已知未解决：编码区 tooltip 出现 "Nothing"（2026-12-01 21:00 记录）
+· dev 里不能加载 NECh（生产 jar 用 SRG 名，dev 是 MCP 名会 NoSuchMethodError），
+  所以 dev 只有英文搜索，拼音要在实机测
+· 计划表阶段 4 的**铁砧命名未做**（GuiWcwt:1170 注释自承 "which this port does not have"）
+· 计划表阶段 6 基本未开工：只有工具栏收藏按钮；magnet / restock / trash 全项目零命中
+· 代码里没有 TODO/FIXME（一个都没有），所有"待办"只活在这份文档和 .workbuddy/memory 里
+
+10. 给接手者的工作方式（这些是用户的硬要求）
+----------------------------------------------------------------
+· 判断对错的唯一依据：1.21 附属真实源码 ref/AE2-WCWT/（Java + screens JSON）；
+  其次 tools/ 里的逐像素测量；再次 D:/GTNH开发/Wtct-1.7.10（同作者 1.7.10 版）。
+· 不要"看着差不多"，不要连改几版试。先读源码 → 量像素 → 一次改对。
+· 修改后必须：spotlessApply → build → （必要时 PIL 合成预览核对）→ runClient。
+· 每打包交付一次，modVersion +0.0.1；开发中反复 build 不要动版本号。
+· 用户情绪记录：反复在同一个 1px 上翻车会被骂；被骂后不要辩解，先测量、再改。
+
+11. 工程化现状（2026-12-02 14:50 体检，只读，未改任何代码）
+----------------------------------------------------------------
+· **没有 git 仓库**（git status 报 not a git repository；build.gradle.kts 注释自承
+  "Working copy is not a git clone"；gradle.properties 里 gtnh.modules.gitVersion=false）。
+  代价已经显现：build/libs 积了 192 个文件 / 38MB / 47 个版本号（0.1.0 → 0.1.47），
+  版本追溯全靠手改 modVersion 和 run/ 里 195 张截图。
+  ⇒ **接手第一件事建议 git init + 首次提交**。.gitignore 已排除 build/ run/ .gradle，
+     可直接用，不需要改。
+
+· 体量分布（36 个 Java 文件 / 13096 行）：
+      界面层  5117 行  39%   GuiWcwt 3392 + PatternManagementPanel 1725
+      容器层  1952 行  15%   ContainerWcwt（65 个方法）
+      宿主      574 行        WcwtInventory
+      NEI 整合  832 行        NeiIntegration 563 + NeiSearchFill 269
+      映射表    608 行        PatternMappingStore 509 + RecipeFamilies 99
+      供应器    458 行        PatternProviderTracker
+      网络层     89 行        ← 全项目最薄也最干净的一层
+  网络层这条别退化：1.21 那边 30+ 个包，这里用「name + int + NBT」一包搞定。
+
+· 三笔技术债（不影响功能，但影响下一次改动的手感）：
+  1) GuiWcwt 里 3 个滚动条手柄绘制（drawEncodingScrollHandle /
+     drawTerminalScrollHandle / drawCacheScrollHandle）逻辑几乎逐行相同：
+     取 range → clamp → 算 offset → 画 12x15，只有数据来源不同。
+     可抽成一个 ScrollHandle，三处共用。
+  2) 10 处 getDeclaredField 反射穿透 AE2 私有字段：
+     · setPrivateInt() 直接写 GuiMEMonitorable 的 perRow / standardSize
+     · readButtonField() + BUTTON_FIELDS 反射读父类按钮字段
+     · scrollbarValue() 反射读 minScroll / maxScroll
+     AE2 升版（rv3-beta-1095 → GTNH 2.10）时字段一改名，症状是"打开终端直接崩"，
+     抛的是构造期 IllegalStateException，不看栈根本定位不到。
+     ⇒ 建议集中到单个 Ae2Access 类，版本差异只在一个文件里。
+  3) 57 处 [WCWT] 日志常开，全项目只有 DEBUG_CELL 一个开关（wcwt.debug.cell）；
+     探针方法（probeButtons / probeCell / probeClaimants / histogram /
+     probeOpenPath / logPatternRow / logPatternClick）与绘制代码平级混在 GuiWcwt 里。
+     实机日志会被刷屏，性能诊断反而更难筛。
+
+· dev 与实机的能力差（不是 bug，是环境限制，别再当 bug 查）：
+  NECh / MouseTweaks 只能在实机加载 ⇒ 拼音搜索、鼠标手势这两条链路在 dev 里
+  **无法回归**，动到搜索/槽位交互的改动必须实机验证。
+
+相关文件：
+  .workbuddy/memory/MEMORY.md          项目铁律（改动前必读）
+  .workbuddy/memory/2026-11-1*.md …    每日工作日志（含每次修复的根因）
+  交接-样板倍增SWAP图标.txt            只讲 ⇄ 这一件事的细节
+================================================================

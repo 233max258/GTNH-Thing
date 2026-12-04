@@ -1,0 +1,112 @@
+package com.gtnhthing.network;
+
+import net.minecraft.entity.player.EntityPlayerMP;
+import net.minecraft.inventory.Container;
+import net.minecraft.item.ItemStack;
+import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.nbt.NBTTagList;
+
+import com.gtnhthing.container.ContainerWcwt;
+
+import cpw.mods.fml.common.network.ByteBufUtils;
+import cpw.mods.fml.common.network.simpleimpl.IMessage;
+import cpw.mods.fml.common.network.simpleimpl.IMessageHandler;
+import cpw.mods.fml.common.network.simpleimpl.MessageContext;
+import io.netty.buffer.ByteBuf;
+
+/**
+ * NEI's hammer: the client packed the recipe's ingredients (every accepted variant per cell) and the
+ * server pulls them out of the network into the terminal's manual 3x3.
+ *
+ * <p>
+ * Ported from the 1.7.10 WTCT build ({@code network/CPacketNEIRecipe}), with one difference: that
+ * build writes the tag through {@code CompressedStreamTools} into a raw buffer and re-reads it by
+ * skipping a byte, which is fragile. {@code ByteBufUtils.writeTag} does the same job with a length
+ * prefix and is what {@link PacketWcwtAction} already uses, so both packets now travel the same way.
+ *
+ * <p>
+ * No Ctrl flag: the auto-fill watch it would drive is deliberately not wired up (see
+ * {@code NetworkRecipeFiller}). Adding it later means adding a boolean here and a sink there - no
+ * change to the packing.
+ */
+public class PacketNeiRecipe implements IMessage {
+
+    /** Cell index to the accepted variants, in the order the pull tries them. */
+    private ItemStack[][] recipe;
+
+    public PacketNeiRecipe() {}
+
+    public PacketNeiRecipe(final NBTTagCompound packed) {
+        this.recipe = decode(packed);
+    }
+
+    private static ItemStack[][] decode(final NBTTagCompound packed) {
+        if (packed == null) {
+            return null;
+        }
+        final ItemStack[][] cells = new ItemStack[9][];
+        for (int x = 0; x < cells.length; x++) {
+            final NBTTagList list = packed.getTagList("#" + x, 10);
+            if (list.tagCount() == 0) {
+                continue;
+            }
+            cells[x] = new ItemStack[list.tagCount()];
+            for (int y = 0; y < list.tagCount(); y++) {
+                final NBTTagCompound tag = list.getCompoundTagAt(y);
+                final ItemStack stack = ItemStack.loadItemStackFromNBT(tag);
+                if (stack != null) {
+                    // The stack size has to be re-applied: loadItemStackFromNBT reads "Count" as a byte.
+                    stack.stackSize = tag.getShort("Count");
+                }
+                cells[x][y] = stack;
+            }
+        }
+        return cells;
+    }
+
+    @Override
+    public void fromBytes(final ByteBuf buf) {
+        this.recipe = decode(ByteBufUtils.readTag(buf));
+    }
+
+    @Override
+    public void toBytes(final ByteBuf buf) {
+        final NBTTagCompound packed = new NBTTagCompound();
+        if (this.recipe != null) {
+            for (int x = 0; x < this.recipe.length && x < 9; x++) {
+                final ItemStack[] variants = this.recipe[x];
+                if (variants == null || variants.length == 0) {
+                    continue;
+                }
+                final NBTTagList tags = new NBTTagList();
+                for (final ItemStack stack : variants) {
+                    if (stack == null) {
+                        continue;
+                    }
+                    final NBTTagCompound tag = new NBTTagCompound();
+                    stack.writeToNBT(tag);
+                    tags.appendTag(tag);
+                }
+                packed.setTag("#" + x, tags);
+            }
+        }
+        ByteBufUtils.writeTag(buf, packed);
+    }
+
+    public static class Handler implements IMessageHandler<PacketNeiRecipe, IMessage> {
+
+        @Override
+        public IMessage onMessage(final PacketNeiRecipe message, final MessageContext ctx) {
+            final EntityPlayerMP player = ctx.getServerHandler().playerEntity;
+            if (player == null || message.recipe == null) {
+                return null;
+            }
+            final Container open = player.openContainer;
+            if (!(open instanceof ContainerWcwt container)) {
+                return null;
+            }
+            container.fillCraftGridFromRecipe(player, message.recipe);
+            return null;
+        }
+    }
+}

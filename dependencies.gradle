@@ -1,0 +1,80 @@
+dependencies {
+    // ---- 神秘能源（Thaumic Energistics）：源质通道 ------------------------------------
+    // WCWT 本身不认识源质类：非物品/流体通道一律交给网格的存储缓存（WcwtInventory.getMEMonitor），
+    // 类型开关由 AE2 的 AEStackTypeRegistry 自动列出，所以这里加进来只为在 dev 里能看到并验证
+    // "源质"那颗按钮。不加也不影响打包 —— 实机包里 TE 在，按钮就会自己出现。
+    devOnlyNonPublishable("com.github.GTNewHorizons:ThaumicEnergistics:1.7.68-GTNH:dev") {
+        transitive = false
+    }
+    devOnlyNonPublishable("thaumcraft:Thaumcraft:1.7.10-4.2.3.5:dev") {
+        transitive = false
+    }
+
+    // 唯一核心依赖：AE2 GTNH fork（与实例 2.9.0 内的 rv3-beta-1095 对齐）
+    api("com.github.GTNewHorizons:Applied-Energistics-2-Unofficial:rv3-beta-1095-GTNH:dev")
+
+    // GTNHLib: AE2 fork 的运行时前置, 也是 jvmDowngrader stubs 提供者
+    api("com.github.GTNewHorizons:GTNHLib:0.11.54:dev") { transitive = false }
+
+    // AE2FC: WCWT 终端基底（ItemBaseWirelessTerminal / BaseWirelessInventory / 无线网格工具）
+    api("com.github.GTNewHorizons:AE2FluidCraft-Rework:1.5.116-gtnh:dev") {
+        exclude group: "com.github.GTNewHorizons", module: "Applied-Energistics-2-Unofficial"
+    }
+
+    // AE2 的 ToolWirelessTerminal 签名引用了 Baubles / IC2 / CoFH 的类型，编译期必须可见
+    compileOnlyApi("com.github.GTNewHorizons:Baubles-Expanded:2.2.27-GTNH:dev")
+    compileOnly("net.industrial-craft:industrialcraft-2:2.2.828-experimental:dev")
+    compileOnly("curse.maven:cofh-core-69162:2388751")
+
+    // 开发环境运行期也需要它们：AE2 的 ToolWirelessTerminal/能量集成会直接触碰这些类型
+    devOnlyNonPublishable("com.github.GTNewHorizons:Baubles-Expanded:2.2.27-GTNH:dev")
+    devOnlyNonPublishable("net.industrial-craft:industrialcraft-2:2.2.828-experimental:dev")
+    devOnlyNonPublishable("curse.maven:cofh-core-69162:2388751")
+
+    // Angelica: 实例里的渲染后端（NotFine + ShadersMod 的 GTNH 整合）。只进开发运行期，
+    // 让 runClient 的 GUI 渲染路径与真实实例一致（Tessellator / 着色器批处理）。
+    // 编译期不需要它：我们没有直接引用其类。
+    devOnlyNonPublishable("com.github.GTNewHorizons:Angelica:2.2.43:dev") { transitive = false }
+
+    // NEI: 配方查看/编码（GTNH 必备）
+    compileOnlyApi("com.github.GTNewHorizons:NotEnoughItems:2.8.171-GTNH:dev")
+    devOnlyNonPublishable("com.github.GTNewHorizons:NotEnoughItems:2.8.171-GTNH:dev")
+
+    compileOnly("org.jetbrains:annotations:26.0.1")
+
+    // ---- Neo ECO AE（ECO）可选联动 -------------------------------------------------------
+    // 实例里那个 jar 是**生产包**（MC 方法名是 SRG），直接塞进 dev 运行期会和 NECh 一样
+    // NoSuchMethodError 崩 preInit。所以先过 rfg.deobf 重映射成 MCP 名，dev 才能真正加载它。
+    // 这样 ECO 相关代码在 dev 里也能跑，不再只是"实机才能验"。
+    //
+    // 两个前置也一起带上：ECO 的 mcmod.info 把 modularui2 / structurelib 写成 requiredMods，
+    // 缺一个 FML 就整局停在"missing dependency"错误屏（不是简单跳过 ECO）。这两个同样要过
+    // rfg.deobf，否则 SRG 方法名在 dev 里一样炸。
+    compileOnly rfg.deobf(files("libs/neoecoae-7.3.10.jar"))
+    devOnlyNonPublishable rfg.deobf(files("libs/neoecoae-7.3.10.jar"))
+    devOnlyNonPublishable rfg.deobf(files("libs/modularui2-2.3.94-1.7.10.jar"))
+    devOnlyNonPublishable rfg.deobf(files("libs/structurelib-1.4.47.jar"))
+
+    // ---- 从 GTNH 2.9 实机实例抽出的两个可选 mod，只进开发运行期 --------------------
+    // 拼音搜索（NECh）：**不能进 dev**。它是生产 jar，方法名还是 SRG（func_71560_a 等），
+    // 在 dev 的 MCP 名环境里 preInit 直接 NoSuchMethodError: ClientCommandHandler.func_71560_a。
+    // 但也不需要它进 dev —— AE2 的 ItemRepo 在搜索时是直接向 NEI.searchField.getFilter(...)
+    // 要过滤器的，NECh 改写的正是 NEI 的搜索解析器，所以实机上只要 NECh 在，终端搜索框
+    // 自动支持全拼/首字母/多音字，本模组不需要写任何拼音代码。
+    // compileOnly files("libs/nech-0.1.5.jar")
+    // Mouse Tweaks：作用于真实的 Container/Slot，AE2 终端的格子本来就是真 Slot，
+    // 滚轮搬运、右键均分、左键逐个放置这些手势本来就能生效；抽进来是为了 dev 与实机一致。
+    // 注意必须用 maven 的 :dev（remap 过）——直接塞实例里的生产 jar 会
+    // NoSuchMethodError: Minecraft.func_71410_x()，因为 dev 是 MCP 名。
+    devOnlyNonPublishable("com.github.GTNewHorizons:MouseTweaks:2.5.4-GTNH:dev")
+}
+
+configurations.configureEach {
+    resolutionStrategy {
+        force "com.github.GTNewHorizons:Applied-Energistics-2-Unofficial:rv3-beta-1095-GTNH"
+        force "com.github.GTNewHorizons:GTNHLib:0.11.54"
+        force "com.github.GTNewHorizons:AE2FluidCraft-Rework:1.5.116-gtnh"
+    }
+    exclude group: "com.github.GTNewHorizons", module: "CodeChickenLib"
+    exclude group: "com.github.GTNewHorizons", module: "Baubles"
+}
