@@ -1,0 +1,51 @@
+name: Release
+
+# Same shape as GTNewHorizons/WirelessCraftingTerminal: a tag push builds the mod and attaches
+# every jar GTNHGradle produces (main / dev / predowngrade / sources) to the release page.
+# Without this, a Git tag only ever carries the two source archives - GitHub builds no assets for
+# tags on its own, which is why 0.1.48 and 0.1.49 showed up empty.
+
+on:
+  push:
+    tags:
+      - "*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # The Gradle wrapper script is committed without the exec bit on Windows, so set it here
+      # rather than depending on the checkout's file mode.
+      - name: Make the wrapper executable
+        run: chmod +x gradlew
+
+      # Gradle 9 needs 17 to start; the MC compile toolchain (Java 8) is auto-provisioned by
+      # Gradle itself from the toolchain settings in the GTNH convention plugin.
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Build
+        run: ./gradlew build
+
+      - name: Collect jars
+        run: |
+          echo "--- build/libs ---"
+          ls -l build/libs
+          # Sources jars are published as well: the reference mod ships one too.
+          test -n "$(ls build/libs/*.jar 2>/dev/null)" || { echo "no jar produced"; exit 1; }
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: build/libs/*.jar
+          draft: false
+          prerelease: false
+          generate_release_notes: true
