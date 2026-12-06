@@ -1651,8 +1651,7 @@ public final class PatternManagementPanel implements IInterfaceTerminalPostUpdat
             return false;
         }
         for (final String filter : filters) {
-            if (entry.name.toLowerCase()
-                .contains(filter)) {
+            if (matchesText(entry.name, filter)) {
                 return true;
             }
         }
@@ -1664,14 +1663,34 @@ public final class PatternManagementPanel implements IInterfaceTerminalPostUpdat
         if (stack == null || this.searchMode == SEARCH_MODE_OUT) {
             return false;
         }
-        final String name = stack.getDisplayName()
-            .toLowerCase();
+        final String name = stack.getDisplayName();
         for (final String filter : filters) {
-            if (name.contains(filter)) {
+            if (matchesText(name, filter)) {
                 return true;
             }
         }
         return false;
+    }
+
+    /**
+     * A filter token against one piece of text: plain substring first, then the pinyin comparison.
+     *
+     * <p>
+     * Both strings on this panel are Chinese on a {@code zh_CN} client - AE2's translated provider
+     * name and the pattern's item names - while the box is typed in latin letters. NEI's search
+     * already answers {@code gangtie} for 钢铁, so the panel asks the same mod
+     * ({@link com.gtnhthing.integration.PinyinSearch}); without it this degrades to the substring
+     * test it has always been.
+     */
+    private static boolean matchesText(final String text, final String filter) {
+        if (text == null || text.isEmpty()) {
+            return false;
+        }
+        final String lower = text.toLowerCase();
+        if (lower.contains(filter)) {
+            return true;
+        }
+        return com.gtnhthing.integration.PinyinSearch.contains(text, filter);
     }
 
     /** Text input for the toolkit. Returns true when the keystroke belonged to a field. */

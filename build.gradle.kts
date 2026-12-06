@@ -3,7 +3,7 @@ plugins {
 }
 
 // Working copy is not a git clone, so git-based versioning is disabled (see gradle.properties).
-extra["modVersion"] = "0.1.49"
+extra["modVersion"] = "0.1.50"
 
 tasks.withType<JavaCompile>().configureEach {
     options.annotationProcessorPath = configurations.annotationProcessor.get()
