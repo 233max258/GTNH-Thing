@@ -1,11 +1,15 @@
 package com.gtnhthing.client.gui;
 
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiButton;
 import net.minecraft.client.gui.inventory.GuiContainer;
+import net.minecraft.inventory.Slot;
+import net.minecraft.item.ItemStack;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.StatCollector;
 
@@ -17,6 +21,8 @@ import com.gtnhthing.container.ContainerWcwt;
 import appeng.container.slot.SlotDisabled;
 import appeng.container.slot.SlotPlayerHotBar;
 import appeng.container.slot.SlotPlayerInv;
+import appeng.core.sync.network.NetworkHandler;
+import appeng.core.sync.packets.PacketClickOrDragFakeSlot;
 
 /**
  * 1.21 AE2WTLib's {@code magnet.json} screen, replayed on 1.7.10.
@@ -78,14 +84,15 @@ public class GuiWcwtMagnet extends GuiContainer {
     private static final int ICON_SWITCH_U = 32;
     private static final int ICON_SWITCH_V = 64;
     private static final int ICON_TEX = 128;
-    /** {@code IconButton}: an 18x20 {@code TOOLBAR_BUTTON_BACKGROUND} behind a 16x16 glyph. */
-    private static final int PLATE_W = 18;
-    private static final int PLATE_H = 20;
-    /** The hover cell owns 19 rows and is stretched over the same 20 the idle cell fills. */
-    private static final int PLATE_HOVER_H = 19;
-    private static final int PLATE_U = 176;
-    private static final int PLATE_V = 128;
-    private static final int PLATE_HOVER_U = 212;
+    /** {@code IconButton}: a 16x17 plate under a 16x16 glyph, the pair dropping one row on hover. */
+    private static final int PLATE_W = 16;
+    private static final int PLATE_H = 17;
+    /** The hover cell owns 16 rows: same bottom edge, top edge one row lower. */
+    private static final int PLATE_HOVER_H = 16;
+    private static final int PLATE_U = 63;
+    private static final int PLATE_V = 0;
+    private static final int PLATE_HOVER_U = 95;
+    private static final int PLATE_HOVER_V = 1;
     /**
      * The page's icons are drawn at full brightness, not the toolbar's 64/242 tint: these sprites
      * are not white silhouettes - the check is green and the cross red - and 1.21's {@code IconButton}
@@ -105,6 +112,8 @@ public class GuiWcwtMagnet extends GuiContainer {
     private MagnetButton copyDown;
     private MagnetButton switchButton;
     private MagnetButton back;
+    /** Filter cells already written during the current drag; one sweep touches each cell once. */
+    private final Set<Slot> draggedCells = new HashSet<>();
 
     public GuiWcwtMagnet(final GuiWcwt parent, final ContainerWcwt container) {
         super(container);
@@ -330,7 +339,96 @@ public class GuiWcwtMagnet extends GuiContainer {
     }
 
     /**
-     * 1.21 {@code IconButton}: an 18x20 plate, a 16x16 glyph one pixel in and one down, the pair
+     * Drag painting on the two filter grids.
+     *
+     * <p>
+     * A click already writes one cell through the container's own click path, but 1.21's fake slots
+     * also accept a <em>drag</em>: holding the button and sweeping the grid marks every cell it
+     * passes. That gesture travels as {@code PacketClickOrDragFakeSlot} - the same packet AE2's own
+     * screens send - because the cursor is empty while dragging an NEI item, and the container's
+     * {@code slotClick} reads the cursor.
+     *
+     * <p>
+     * The vanilla slot-drag is skipped for these cells on purpose: it would split the held stack
+     * across them, which is meaningless for a filter that stores identity only.
+     */
+    @Override
+    protected void mouseClickMove(final int x, final int y, final int button, final long time) {
+        if (button == 0 || button == 1) {
+            final Slot slot = this.filterSlotAt(x - this.guiLeft, y - this.guiTop);
+            if (slot instanceof ContainerWcwt.MagnetFilterSlot filter && this.draggedCells.add(slot)) {
+                this.writeFilterCell(filter, button == 1 ? null : this.mc.thePlayer.inventory.getItemStack());
+                return;
+            }
+        }
+        super.mouseClickMove(x, y, button, time);
+    }
+
+    @Override
+    protected void mouseMovedOrUp(final int x, final int y, final int button) {
+        if (button >= 0) {
+            this.draggedCells.clear();
+        }
+        super.mouseMovedOrUp(x, y, button);
+    }
+
+    /**
+     * Writes one filter cell with an explicit stack, as 1.21's {@code handleClickOrDragFakeSlot}
+     * does. {@code stack == null} clears the cell.
+     */
+    private void writeFilterCell(final Slot slot, final ItemStack stack) {
+        final ItemStack one = stack == null ? null : stack.copy();
+        if (one != null) {
+            // Identity only: the filter would otherwise look like a request for a whole stack.
+            one.stackSize = 1;
+        }
+        NetworkHandler.instance.sendToServer(new PacketClickOrDragFakeSlot(one, slot.slotNumber, true));
+        slot.putStack(one);
+    }
+
+    /**
+     * NEI's drag-and-drop on this page. The screen is a plain {@code GuiContainer}, so AE2's own
+     * {@code handleDragNDrop} - which is what makes the terminal's fake slots draggable - never
+     * runs here; {@link com.gtnhthing.integration.NeiMagnetDrag} forwards to this method instead.
+     */
+    public boolean dragItemOnto(final int mouseX, final int mouseY, final ItemStack dragged, final int button) {
+        if (dragged == null) {
+            return false;
+        }
+        final Slot slot = this.filterSlotAt(mouseX - this.guiLeft, mouseY - this.guiTop);
+        if (!(slot instanceof ContainerWcwt.MagnetFilterSlot filter)) {
+            return false;
+        }
+        if (button != 1) {
+            this.writeFilterCell(filter, dragged);
+        }
+        this.draggedCells.add(filter);
+        return true;
+    }
+
+    /**
+     * The filter cell under a window-relative point.
+     *
+     * <p>
+     * 1.7.10's {@code GuiContainer.getSlotAtPosition} is private, so the hit test is done here over
+     * the container's own slots - the page has already moved them onto the art's two 3x9 grids.
+     */
+    private Slot filterSlotAt(final int relX, final int relY) {
+        for (final Object entry : this.inventorySlots.inventorySlots) {
+            if (!(entry instanceof ContainerWcwt.MagnetFilterSlot slot)) {
+                continue;
+            }
+            final int sx = slot.xDisplayPosition;
+            final int sy = slot.yDisplayPosition;
+            if (relX >= sx && relX < sx + 16 && relY >= sy && relY < sy + 16) {
+                return slot;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * ae2wtlib's {@code IconButton}: a 16x17 plate and a 16x16 glyph on the same origin, the pair
      * dropping one row while hovered. The back tab is {@code TabButton}'s 20x20 plate instead, with
      * {@code Icon.BACK} at the offset measured on the settings page.
      */
@@ -367,23 +465,31 @@ public class GuiWcwtMagnet extends GuiContainer {
             GL11.glEnable(GL11.GL_BLEND);
             GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
             mc.getTextureManager()
-                .bindTexture(PLATES);
+                .bindTexture(this.tab ? PLATES : ICONS);
             if (this.tab) {
                 drawSheet(this.xPosition, this.yPosition, 160, 192, 20, 20);
                 drawSheet(this.xPosition + 2, this.yPosition + 1, 96, 16, 16, 16);
             } else {
-                drawStretched(
+                // ae2wtlib's own button plate, not AE2's 18x20 toolbar one: {@code Icon.BUTTON_BACKGROUND}
+                // is 16x17 at (63,0) on {@code wtlib/guis/icons.png}, hovered 16x16 at (95,1) - the
+                // sprite carries a transparent column on each side, which is why 1.21 shows 14px of
+                // plate inside an 18px pitch. Drawing the toolbar plate here made all five buttons
+                // fuse into one strip.
+                final int plateH = this.hovered ? PLATE_HOVER_H : PLATE_H;
+                blit(
                     this.xPosition - 1,
                     this.yPosition + drop,
                     this.hovered ? PLATE_HOVER_U : PLATE_U,
-                    PLATE_V,
-                    this.hovered ? PLATE_HOVER_H : PLATE_H,
+                    this.hovered ? PLATE_HOVER_V : PLATE_V,
                     PLATE_W,
-                    this.hovered ? PLATE_HOVER_H : PLATE_H);
-                mc.getTextureManager()
-                    .bindTexture(ICONS);
+                    plateH,
+                    ICON_TEX,
+                    ICON_TEX);
                 GL11.glColor4f(ICON_TINT, ICON_TINT, ICON_TINT, 1.0F);
-                blit(this.xPosition, this.yPosition + 1 + drop, this.iconU, this.iconV, 16, 16, ICON_TEX, ICON_TEX);
+                // The glyph shares the plate's origin, not the button's: 1.21 does
+                // {@code dest(getX() - 1, getY())}, and the measured 1.21 screenshot has the cross
+                // one pixel left of where a plain {@code getX()} puts it.
+                blit(this.xPosition - 1, this.yPosition + drop, this.iconU, this.iconV, 16, 16, ICON_TEX, ICON_TEX);
             }
             GL11.glDisable(GL11.GL_BLEND);
             GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);

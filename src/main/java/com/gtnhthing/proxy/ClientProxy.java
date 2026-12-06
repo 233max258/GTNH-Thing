@@ -25,6 +25,8 @@ public class ClientProxy extends CommonProxy {
             // into the terminal's own 3x3. NEI's own button list is rebuilt through an event, so
             // this needs no mixin - see NeiHammerButtonHandler.
             com.gtnhthing.integration.NeiHammerButtonHandler.register();
+            // The magnet filter page is a plain GuiContainer, so AE2's drag-n-drop never reaches it.
+            com.gtnhthing.integration.NeiMagnetDrag.register();
         }
     }
 

@@ -598,13 +598,13 @@ public class WcwtInventory extends BaseWirelessInventory
         this.saveMagnet();
     }
 
-    /** 1.21's {@code copyUp}: the insert filter takes the pickup filter's contents. */
+    /** PICKUP -> INSERT, i.e. 1.21's {@code COPY_DOWN} ({@code Icon.DOWN}): the lower grid is filled. */
     public void copyMagnetPickupToInsert() {
         copyInventory(this.magnetPickup, this.magnetInsert);
         this.saveMagnet();
     }
 
-    /** 1.21's {@code copyDown}: the pickup filter takes the insert filter's contents. */
+    /** INSERT -> PICKUP, i.e. 1.21's {@code COPY_UP} ({@code Icon.UP}): the upper grid is filled. */
     public void copyMagnetInsertToPickup() {
         copyInventory(this.magnetInsert, this.magnetPickup);
         this.saveMagnet();

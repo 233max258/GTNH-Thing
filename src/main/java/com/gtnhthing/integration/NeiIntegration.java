@@ -20,6 +20,8 @@ import com.gtnhthing.client.gui.GuiWcwt;
 import appeng.api.storage.data.IAEFluidStack;
 import appeng.api.storage.data.IAEStack;
 import appeng.client.gui.slots.VirtualMEPatternSlot;
+import appeng.integration.modules.NEIHelpers.NEIAETerminalBookmarkContainerHandler;
+import codechicken.nei.BookmarkContainerInfo;
 import codechicken.nei.PositionedStack;
 import codechicken.nei.api.API;
 import codechicken.nei.api.IOverlayHandler;
@@ -94,6 +96,31 @@ public final class NeiIntegration implements IOverlayHandler {
             "[WCWT] NEI crafting overlay handler for {}: {}",
             GuiWcwt.class.getSimpleName(),
             API.hasGuiOverlayHandler(GuiWcwt.class, "crafting"));
+        registerBookmark();
+    }
+
+    /**
+     * NEI's bookmark ("物品标记") panel gets its pull button from a container handler looked up by
+     * <em>exact</em> screen class - {@code BookmarkContainerInfo.getBookmarkContainerHandler} does a
+     * plain {@code handlerMap.get(gui.getClass())}. AE2 registers one for {@code GuiMEMonitorable}
+     * and {@code GuiCraftingTerm} only, so {@link GuiWcwt} - a subclass - was missing it and the
+     * button never appeared.
+     *
+     * <p>
+     * AE2's own handler is reused rather than reimplemented: it only serialises each bookmark into
+     * {@code PacketNEIBookmark}, and that packet's server half accepts any
+     * {@code ContainerMEMonitorable}, which {@code ContainerWcwt} is by inheritance.
+     */
+    private static void registerBookmark() {
+        try {
+            API.registerBookmarkContainerHandler(GuiWcwt.class, new NEIAETerminalBookmarkContainerHandler());
+            LOG.info(
+                "[WCWT] NEI bookmark pull for {}: {}",
+                GuiWcwt.class.getSimpleName(),
+                BookmarkContainerInfo.hasBookmarkContainerHandler(GuiWcwt.class));
+        } catch (final LinkageError | RuntimeException e) {
+            LOG.warn("[WCWT] NEI bookmark pull unavailable: {}", e.toString());
+        }
     }
 
     /**
@@ -460,19 +487,34 @@ public final class NeiIntegration implements IOverlayHandler {
      * {@code ItemStack} to size 1 and keeps the required count in {@code realStackSize} (javap shows
      * {@code iconst_1 / putfield ItemStack.stackSize}). Writing the display stack straight into the
      * encoding area is why a recipe asking for two plates used to encode a pattern asking for one.
+     *
+     * <p>
+     * A zero-sized stack is GT's way of saying "this input is not consumed" - the programming
+     * circuit, a laser's lens, a mold ({@code GTUtility.copyAmount(0, ...)}). It has to be lifted to
+     * one: {@code VirtualMEPatternSlot.showAmount} is true, so the phantom slot keeps the 0, the
+     * encoded pattern records an input of 0, and the interface then pushes nothing - the machine
+     * runs without its circuit and the craft never finishes. A pattern cannot express "consume
+     * zero" anyway, and one is exactly what a player would put there by hand.
      */
     private static ItemStack amountOf(final PositionedStack stack) {
         final ItemStack item = stack.item;
         if (item == null) {
             return null;
         }
-        final int size = realStackSize(stack);
-        if (size <= 1) {
-            return item;
+        // {@code Math.max(1, ...)}: see the javadoc - a zero-sized stack is "not consumed" and has
+        // to reach the encoding slot as one, or the pattern loses the circuit on the way out.
+        final int size = Math.max(1, realStackSize(stack));
+        if (size == item.stackSize) {
+            // The display stack is the one we want, but a zero-sized plain stack never is.
+            return item.stackSize > 0 ? item : sized(item, size);
         }
-        final ItemStack sized = item.copy();
-        sized.stackSize = size;
-        return sized;
+        return sized(item, size);
+    }
+
+    private static ItemStack sized(final ItemStack item, final int size) {
+        final ItemStack copy = item.copy();
+        copy.stackSize = size;
+        return copy;
     }
 
     /** {@code realStackSize} when the handler provides one, else the visible size. */

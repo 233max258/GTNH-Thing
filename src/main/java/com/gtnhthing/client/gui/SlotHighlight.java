@@ -41,6 +41,15 @@ public final class SlotHighlight {
         drawBox(x, y, SIZE, BORDER, BACKGROUND);
     }
 
+    /**
+     * The same 18x18 box with caller-chosen colours. ExtendedAE Plus draws its search highlight with
+     * exactly this geometry ({@code GuiUtil.drawSlotBox}), only the palette differs, so the search
+     * marker and the hover ring always agree on where a cell starts and ends.
+     */
+    public static void box(final int x, final int y, final int borderColor, final int backgroundColor) {
+        drawBox(x, y, SIZE, borderColor, backgroundColor);
+    }
+
     /** 1.21 {@code drawPatternManagementSlotBox}, verbatim. */
     private static void drawBox(final int x, final int y, final int size, final int borderColor,
         final int backgroundColor) {

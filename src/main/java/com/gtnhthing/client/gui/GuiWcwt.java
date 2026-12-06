@@ -457,6 +457,15 @@ public class GuiWcwt extends GuiPatternTerm implements IInterfaceTerminalPostUpd
         "textures/guis/upgrade_slot.png");
     private static final int UPGRADE_CELL = 16;
     /**
+     * 1.21's singularity-slot icon ({@code Icon.BACKGROUND_SINGULARITY}, 16x16 at (240,160) of
+     * {@code ae2:textures/guis/states.png}), copied verbatim. It has to be shipped: 1.7.10's own
+     * QE_SINGULARITY slot icon is the legacy hollow ring, so drawing the reference's sprite here is
+     * the only way the row looks like the screen it is copied from.
+     */
+    private static final ResourceLocation SINGULARITY_SLOT_TEX = new ResourceLocation(
+        "gtnhthing",
+        "textures/guis/singularity_slot.png");
+    /**
      * 1.21's empty armour-slot icons ({@code assets/minecraft/textures/item/empty_armor_slot_*.png},
      * copied verbatim). 1.7.10 has no such sprite: its inventory screen leaves the four slots bare.
      * Order follows {@code InventoryPlayer} armour indexes: helmet, chest, legs, boots.
@@ -473,6 +482,8 @@ public class GuiWcwt extends GuiPatternTerm implements IInterfaceTerminalPostUpd
     /** Same for the pattern cache's short bar above the list. */
     private boolean cacheDragging;
     private int cacheDragOffset;
+    /** Last stack NEI's drag handed over; its identity marks one drag, so the probe prints once. */
+    private ItemStack dragProbeStack;
     /** Last scroll value the panel geometry was logged for; -1 so the first frame prints. */
     private int upgradePanelLogged = -1;
     /** Scrolling track drawn down the right edge; AE2's bar is 12px wide, the groove is 6px. */
@@ -1028,6 +1039,11 @@ public class GuiWcwt extends GuiPatternTerm implements IInterfaceTerminalPostUpd
     public void noteTransferredRecipe(final boolean crafting, final String recipeId, final String recipeName) {
         final String key = crafting ? PatternMappingStore.CRAFTING_KEY : recipeId == null ? "" : recipeId.trim();
         if (key.isEmpty()) {
+            // WTCT's fix for "the next upload went to the previous machine": a page NEI cannot name
+            // (a multiblock preview hands over no identifier) must not leave the last page's key in
+            // the boxes, or the upload keeps aiming at a recipe the player has already left. Only
+            // inherited text is dropped - a word the player typed stays.
+            this.patternPanel.clearInheritedRecipe();
             return;
         }
         String term = PatternMappingStore.resolveProviderSearchKey(key);
@@ -1048,6 +1064,15 @@ public class GuiWcwt extends GuiPatternTerm implements IInterfaceTerminalPostUpd
         }
         LOG.info("[WCWT] NEI recipe {} -> provider search \"{}\"", key, term);
         this.patternPanel.showRecipeKey(key);
+    }
+
+    /**
+     * The hammer's half of "do not inherit the last page's aim": the grid was just filled with a
+     * crafting recipe, which belongs to no machine at all, so the key NEI left from the previous
+     * processing page has to go before the player encodes.
+     */
+    public void clearInheritedRecipe() {
+        this.patternPanel.clearInheritedRecipe();
     }
 
     /**
@@ -2859,17 +2884,22 @@ public class GuiWcwt extends GuiPatternTerm implements IInterfaceTerminalPostUpd
         blit(x, offsetY + 5 + (rows - 1) * 18, 48, 103, UPGRADE_PANEL_W, 25, 128, 128);
 
         // The panel art already carries the well - 1px white frame, a darker inner top line and the
-        // flat fill. All that is missing is the slot icon 1.21 draws inside it
-        // (Icon.BACKGROUND_UPGRADE, 16x16), so one sprite lands on the 16x16 interior and nothing
-        // else: no cell border, no second hover frame. The pointer feedback is AE2's own slot wash,
-        // exactly as on every other slot in this window.
+        // flat fill. All that is missing is the slot icon 1.21 draws inside it, so one sprite lands
+        // on the 16x16 interior and nothing else: no cell border, no second hover frame. The pointer
+        // feedback is AE2's own slot wash, exactly as on every other slot in this window.
         this.mc.getTextureManager()
             .bindTexture(UPGRADE_SLOT_TEX);
         GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
         for (int row = 0; row < rows; row++) {
-            if (this.upgradeScroll + row >= this.upgradeColumnSize()) {
+            final int column = this.upgradeScroll + row;
+            if (column >= this.upgradeColumnSize()) {
                 break;
             }
+            // Column index 0 is the singularity slot while it is shown, and 1.21 gives it its own
+            // icon (Icon.BACKGROUND_SINGULARITY) instead of the generic upgrade one - a different
+            // picture on the same 16x16 well, so the tile still lines up with the panel art.
+            this.mc.getTextureManager()
+                .bindTexture(column == 0 && this.singularityShown() ? SINGULARITY_SLOT_TEX : UPGRADE_SLOT_TEX);
             blit(
                 x + UPGRADE_SLOT_X - UPGRADE_PANEL_X,
                 offsetY + UPGRADE_SLOT_Y + row * 18,
@@ -3000,6 +3030,27 @@ public class GuiWcwt extends GuiPatternTerm implements IInterfaceTerminalPostUpd
     public void postUpdate(final java.util.List<PacketInterfaceTerminalUpdate.PacketEntry> updates,
         final int statusFlags) {
         this.patternPanel.postUpdate(updates, statusFlags);
+    }
+
+    /**
+     * The pattern-management cells carry the same tooltip AE2 puts on a pattern slot.
+     *
+     * <p>
+     * Those cells are painted, not MC slots, so {@code GuiContainer}'s "tooltip for the hovered
+     * slot" pass never answers for them - hovering one showed nothing at all. The interface
+     * terminal solves it the same way for its own painted grid
+     * ({@code GuiInterfaceTerminal.drawFG}: {@code renderToolTip(tooltipStack, mouseX, mouseY)}),
+     * so the box is the item's own tooltip, not a sentence written here. It has to run after
+     * {@code super.drawScreen}, which is where the slot items and their tooltips are painted -
+     * inside {@code drawFG} the panel's own items would land on top of the box.
+     */
+    @Override
+    public void drawScreen(final int mouseX, final int mouseY, final float partialTicks) {
+        super.drawScreen(mouseX, mouseY, partialTicks);
+        final ItemStack hovered = this.patternPanel.hoveredPattern(mouseX - this.guiLeft, mouseY - this.guiTop);
+        if (hovered != null) {
+            this.renderToolTip(hovered, mouseX, mouseY);
+        }
     }
 
     @Override
@@ -3561,6 +3612,20 @@ public class GuiWcwt extends GuiPatternTerm implements IInterfaceTerminalPostUpd
         final int plateTop = WcwtButtonStyle.plateTop(y, hovered);
         final int plateH = WcwtButtonStyle.plateHeight(20, hovered);
 
+        // 1.7.10 paints its own 16x16 {@code GuiImgButton} cell at {@code (x, y)}, and the 18x20 plate
+        // hides it whole at rest. Hover drops the plate's top edge by one row, and the row it uncovers
+        // is that cell's light top face - a 16px strip starting one pixel in from the plate's left
+        // edge and ending on the cell's dark right border. On 1.21 there is nothing under the plate
+        // but the window sheet, so the row has to be repainted from the sheet before the plate falls;
+        // otherwise it reads as a stray white bar floating on the button.
+        final int sheetRow = SHEET_BOTTOM_Y + (y - bottomTop());
+        if (hovered && y >= bottomTop() && sheetRow >= SHEET_BOTTOM_Y && sheetRow < SHEET_BOTTOM_Y + BOTTOM_H) {
+            this.mc.getTextureManager()
+                .bindTexture(BACKGROUND);
+            GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
+            blit512(x - 1, y, x - 1, sheetRow, 18, 1);
+        }
+
         this.mc.getTextureManager()
             .bindTexture(STATES_121);
         GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
@@ -4102,6 +4167,67 @@ public class GuiWcwt extends GuiPatternTerm implements IInterfaceTerminalPostUpd
             this.encodingScroll.clickMove(y - this.guiTop);
         }
         super.mouseClickMove(x, y, button, time);
+    }
+
+    /**
+     * NEI's "drag an item out of the item panel" gesture.
+     *
+     * <p>
+     * AE2's own implementation only writes real container slots ({@code SlotFake}); its virtual-slot
+     * half expects the following {@code mouseClickMove} events, and NEI swallows those while it owns
+     * the drag ({@code PanelWidget.handleDraggedClick} reroutes them to
+     * {@code INEIGuiHandler.handleDragNDrop} instead). So the encoding grid, which is drawn from
+     * {@link appeng.client.gui.slots.VirtualMEPhantomSlot}s and has no container slots at all, never
+     * received anything.
+     *
+     * <p>
+     * Writing here instead is the same call AE2's drag path would have made: the slot gets the
+     * dragged stack through {@code handleMouseClicked}, with the mouse button distinguishing "place
+     * one" from "place all" exactly as a real click does. The coordinates NEI hands over are
+     * absolute, the slots are window-relative.
+     */
+    @Override
+    public boolean handleDragNDrop(final net.minecraft.client.gui.inventory.GuiContainer gui, final int mouseX,
+        final int mouseY, final ItemStack draggedStack, final int button) {
+        if (super.handleDragNDrop(gui, mouseX, mouseY, draggedStack, button)) {
+            return true;
+        }
+        if (draggedStack == null) {
+            return false;
+        }
+        if (this.dragProbeStack != draggedStack) {
+            // One line per drag: NEI calls this for every mouse event while the button is held.
+            this.dragProbeStack = draggedStack;
+            LOG.info(
+                "[WCWT] NEI drag in at {},{} window {},{} (stack {})",
+                mouseX,
+                mouseY,
+                this.guiLeft,
+                this.guiTop,
+                draggedStack.getDisplayName());
+        }
+        final appeng.client.gui.slots.VirtualMEPatternSlot slot = phantomSlotAt(
+            mouseX - this.guiLeft,
+            mouseY - this.guiTop);
+        if (slot == null) {
+            return false;
+        }
+        slot.handleMouseClicked(draggedStack.copy(), isCtrlKeyDown(), button);
+        LOG.info("[WCWT] NEI drag -> slot {} ({})", slot.getSlotIndex(), draggedStack.getDisplayName());
+        return true;
+    }
+
+    /** The visible encoding-grid slot under a window-relative point, if any. */
+    private appeng.client.gui.slots.VirtualMEPatternSlot phantomSlotAt(final int relX, final int relY) {
+        for (final VirtualMESlot slot : this.trackedVirtualSlots) {
+            if (!(slot instanceof appeng.client.gui.slots.VirtualMEPatternSlot pattern) || slot.isHidden()) {
+                continue;
+            }
+            if (isOverSlotCell(relX, relY, slot.getX(), slot.getY())) {
+                return pattern;
+            }
+        }
+        return null;
     }
 
     @Override

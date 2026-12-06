@@ -17,6 +17,7 @@ gui.gtnhthing.management.add=增加映射
 gui.gtnhthing.management.reload=重载映射
 gui.gtnhthing.management.delete=删除映射
 gui.gtnhthing.management.manage=映射管理
+gui.gtnhthing.management.highlight=在世界上突出显示样板供应器。
 gui.gtnhthing.management.added=映射已保存
 gui.gtnhthing.management.failed=映射保存失败
 gui.gtnhthing.management.reloaded=映射已重载
@@ -40,6 +41,9 @@ gui.gtnhthing.upload.failed=上传失败: %s
 gui.gtnhthing.upload.nokey=没有配方键、搜索词或选中的供应器，不知道上传到哪
 gui.gtnhthing.upload.nomapping=该配方没有映射（%s），请先在管理区添加映射
 gui.gtnhthing.upload.duplicate=相同样板已在 %s 中，未重复上传
+gui.gtnhthing.upload.nocrafting=合成样板只能放进分子装配室（或 ECO 合成样板总线），请先让接口连上分子装配室
+gui.gtnhthing.upload.processingonly=这个供应器连着分子装配室，只能接收合成样板；处理样板要放进连着机器的接口
+gui.gtnhthing.upload.cache.wrongtype=%s 不能收这类样板：合成样板进分子装配室，处理样板进机器接口
 gui.gtnhthing.provider_select.title=供应器选择
 gui.gtnhthing.provider_select.pick_title=选择供应器
 gui.gtnhthing.provider_select.hint=点击供应器上传，Shift 点击置顶
@@ -74,6 +78,8 @@ gui.gtnhthing.management.display_mode.visible=显示可见供应器
 gui.gtnhthing.management.display_mode.not_full=显示未满供应器
 gui.gtnhthing.management.slots.shown=隐藏样板槽
 gui.gtnhthing.management.slots.hidden=显示样板槽
+# 空槽折叠后的汇总格：格子角上是数量，悬停显示这句
+gui.gtnhthing.management.hidden_slots=%s 槽位未显示
 gui.gtnhthing.management.search_mode=切换搜索模式：%s
 gui.gtnhthing.management.search_mode.out=当前：成品
 gui.gtnhthing.management.search_mode.in=当前：输入
@@ -138,7 +144,7 @@ gui.gtnhthing.settings.toolkit_hotbars=显示工具包扩展快捷栏
 gui.gtnhthing.settings.back=返回终端
 
 # 1.21 AE2WTLib 磁卡过滤页（左侧磁石按钮）
-gui.gtnhthing.magnet.title=磁卡过滤
+gui.gtnhthing.magnet.title=磁铁过滤器
 gui.gtnhthing.magnet.no_card=未安装磁卡
 gui.gtnhthing.magnet.pickup_filter=拾取过滤：%s
 gui.gtnhthing.magnet.insert_filter=存入过滤：%s

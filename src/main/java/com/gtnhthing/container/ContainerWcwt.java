@@ -24,6 +24,7 @@ import net.minecraftforge.fluids.FluidStack;
 import com.glodblock.github.common.item.ItemFluidDrop;
 import com.glodblock.github.common.item.ItemFluidPacket;
 import com.glodblock.github.util.Util;
+import com.gtnhthing.integration.EcoIntegration;
 import com.gtnhthing.inventory.InventoryHandler;
 import com.gtnhthing.inventory.PatternProviderTracker;
 import com.gtnhthing.inventory.WcwtInventory;
@@ -32,11 +33,13 @@ import com.gtnhthing.proxy.CommonProxy;
 import com.gtnhthing.util.PatternMappingStore;
 import com.gtnhthing.util.RecipeFamilies;
 
+import appeng.api.implementations.ICraftingPatternItem;
 import appeng.api.implementations.tiles.IViewCellStorage;
 import appeng.api.networking.IGrid;
 import appeng.api.networking.IGridNode;
 import appeng.api.networking.crafting.ICraftingCPU;
 import appeng.api.networking.crafting.ICraftingGrid;
+import appeng.api.networking.crafting.ICraftingPatternDetails;
 import appeng.api.networking.security.IActionHost;
 import appeng.api.storage.IMEMonitor;
 import appeng.api.storage.ITerminalHost;
@@ -396,8 +399,10 @@ public class ContainerWcwt extends ContainerPatternTerm {
 
         // 1.21 WCTMenu adds the singularity slot before the cards; ScrollingUpgradesPanel then lays
         // it out as the first row of the column and hides it while it is empty and no quantum bridge
-        // card is installed. Its ghost icon is AE2's own QE_SINGULARITY one, so unlike the cards the
-        // slot keeps its IIcon.
+        // card is installed. Its background icon is drawn by the GUI from AE2 1.21's own
+        // Icon.BACKGROUND_SINGULARITY sprite: 1.7.10's equivalent IIcon (states.png #175) is the old
+        // hollow ring, which is not what the reference slot looks like any more, so the icon is
+        // cleared here and GuiWcwt paints the reference's sprite instead.
         final IInventory singularityInv = this.getInventoryByName(com.gtnhthing.quantum.WcwtQuantumLink.INVENTORY_NAME);
         if (singularityInv != null) {
             this.singularitySlot = new SlotRestrictedInput(
@@ -408,6 +413,7 @@ public class ContainerWcwt extends ContainerPatternTerm {
                 HIDDEN_SLOT,
                 this.getInventoryPlayer());
             this.singularitySlot.setStackLimit(1);
+            this.singularitySlot.setIIcon(-1);
             this.addSlotToContainer(this.singularitySlot);
         }
 
@@ -912,19 +918,19 @@ public class ContainerWcwt extends ContainerPatternTerm {
             case 1 -> {
                 cached = this.multiplyCachedPatterns(2, false);
                 if (editor) {
-                    this.multiplyOrDivideStacks(2);
+                    this.scaleEditor(2);
                 }
             }
             case 2 -> {
                 cached = this.multiplyCachedPatterns(3, false);
                 if (editor) {
-                    this.multiplyOrDivideStacks(3);
+                    this.scaleEditor(3);
                 }
             }
             case 3 -> {
                 cached = this.multiplyCachedPatterns(5, false);
                 if (editor) {
-                    this.multiplyOrDivideStacks(5);
+                    this.scaleEditor(5);
                 }
             }
             case 4 -> {
@@ -936,19 +942,19 @@ public class ContainerWcwt extends ContainerPatternTerm {
             case 5 -> {
                 cached = this.multiplyCachedPatterns(2, true);
                 if (editor) {
-                    this.multiplyOrDivideStacks(-2);
+                    this.scaleEditor(-2);
                 }
             }
             case 6 -> {
                 cached = this.multiplyCachedPatterns(3, true);
                 if (editor) {
-                    this.multiplyOrDivideStacks(-3);
+                    this.scaleEditor(-3);
                 }
             }
             case 7 -> {
                 cached = this.multiplyCachedPatterns(5, true);
                 if (editor) {
-                    this.multiplyOrDivideStacks(-5);
+                    this.scaleEditor(-5);
                 }
             }
             default -> {
@@ -1117,13 +1123,14 @@ public class ContainerWcwt extends ContainerPatternTerm {
         long gcd = 0;
         for (int i = 0; i < in.getSizeInventory(); i++) {
             final IAEStack<?> stack = in.getAEStackInSlot(i);
-            if (stack != null) {
+            // The circuit is not part of the ratio - see {@link #scaleEditor}.
+            if (stack != null && !com.gtnhthing.util.ProgrammingCircuit.isCircuit(stack)) {
                 gcd = gcd(gcd, stack.getStackSize());
             }
         }
         for (int i = 0; i < out.getSizeInventory(); i++) {
             final IAEStack<?> stack = out.getAEStackInSlot(i);
-            if (stack != null) {
+            if (stack != null && !com.gtnhthing.util.ProgrammingCircuit.isCircuit(stack)) {
                 gcd = gcd(gcd, stack.getStackSize());
             }
         }
@@ -1140,11 +1147,88 @@ public class ContainerWcwt extends ContainerPatternTerm {
         for (int i = 0; i < inventory.getSizeInventory(); i++) {
             final IAEStack<?> stack = inventory.getAEStackInSlot(i);
             if (stack != null) {
+                // "编程器电路始终为一": "=1" brings the pattern down to one circuit, not to a fraction
+                // of it, so the circuit is left exactly where it was.
+                if (com.gtnhthing.util.ProgrammingCircuit.isCircuit(stack)) {
+                    continue;
+                }
                 // {@code Math.abs}: an amount that already wrapped negative (uncapped multiply from
                 // an older build) is still worth dividing down rather than leaving the slot poisoned.
                 stack.setStackSize(Math.max(1L, Math.abs(stack.getStackSize()) / divisor));
                 inventory.putAEStackInSlot(i, stack);
             }
+        }
+    }
+
+    /**
+     * AE2's {@code multiplyOrDivideStacks}, with WCWT's "编程器电路始终为一" rule.
+     *
+     * <p>
+     * The stock call is on {@code ContainerPatternTerm} and scales <em>every</em> slot of the
+     * encoding area, circuit included: ×2 turned "1 circuit + 8 plates" into "2 circuits + 16
+     * plates" - a recipe no machine has - and ÷2 refused the whole click because 1 is not divisible
+     * by 2. Both halves are wrong for the same reason: a circuit's amount is not a quantity, it is
+     * the machine's recipe selector. So this is the stock routine with the circuit skipped in the
+     * divisibility test, in the write, and in the "did it work" verdict.
+     *
+     * <p>
+     * Everything else is kept as the stock method had it, down to marking both sync handlers dirty -
+     * that is what redraws the amounts without reopening the terminal.
+     *
+     * @param mult positive multiplies, negative divides, exactly like
+     *             {@code ContainerPatternTerm#multiplyOrDivideStacks(int)}
+     */
+    private void scaleEditor(final int mult) {
+        if (mult == 0 || this.isCraftingMode()) {
+            return;
+        }
+        final IAEStackInventory in = this.editorInventory(false);
+        final IAEStackInventory out = this.editorInventory(true);
+        if (in == null || out == null) {
+            return;
+        }
+        if (!editorCanScale(in, mult) || !editorCanScale(out, mult)) {
+            LOG.info("[WCWT] editor x{} skipped: an amount does not {} evenly", mult, mult > 0 ? "multiply" : "divide");
+            return;
+        }
+        scaleEditorInventory(in, mult);
+        scaleEditorInventory(out, mult);
+        this.inputsSync.markDirty();
+        this.outputsSync.markDirty();
+    }
+
+    private static boolean editorCanScale(final IAEStackInventory inventory, final int mult) {
+        final long factor = mult < 0 ? -mult : mult;
+        for (int i = 0; i < inventory.getSizeInventory(); i++) {
+            final IAEStack<?> stack = inventory.getAEStackInSlot(i);
+            if (stack == null || com.gtnhthing.util.ProgrammingCircuit.isCircuit(stack)) {
+                continue;
+            }
+            final long size = Math.abs(stack.getStackSize());
+            if (size <= 0) {
+                continue;
+            }
+            if (mult > 0) {
+                if ((double) size * factor > Long.MAX_VALUE) {
+                    return false;
+                }
+            } else if (size % factor != 0) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static void scaleEditorInventory(final IAEStackInventory inventory, final int mult) {
+        final long factor = mult < 0 ? -mult : mult;
+        for (int i = 0; i < inventory.getSizeInventory(); i++) {
+            final IAEStack<?> stack = inventory.getAEStackInSlot(i);
+            if (stack == null || com.gtnhthing.util.ProgrammingCircuit.isCircuit(stack)) {
+                continue;
+            }
+            final long size = Math.abs(stack.getStackSize());
+            stack.setStackSize(mult > 0 ? size * factor : Math.max(1L, size / factor));
+            inventory.putAEStackInSlot(i, stack);
         }
     }
 
@@ -1222,7 +1306,15 @@ public class ContainerWcwt extends ContainerPatternTerm {
         return tag;
     }
 
-    /** True when every amount in the list divides evenly; 1.21 skips the pattern otherwise. */
+    /**
+     * True when every amount in the list divides evenly; 1.21 skips the pattern otherwise.
+     *
+     * <p>
+     * The programming circuit is left out of both halves - it is exempt here and in
+     * {@link #scaleAmounts}, because its amount is not a quantity at all: GT reads it to pick the
+     * recipe. Counting it made every ÷2 on a circuit pattern fail the divisibility test, and every
+     * ×2 ask the machine for a recipe that does not exist.
+     */
     private static boolean canScale(final NBTTagList list, final int scale, final boolean divide) {
         if (!divide) {
             // GTNH's own guard, from {@code ContainerPatternTerm.canMultiplyOrDivide}: refuse only
@@ -1230,7 +1322,11 @@ public class ContainerWcwt extends ContainerPatternTerm {
             // would reject the click right after an amount crossed it while every earlier click
             // passed, which is exactly what "the multiplier only works once" looks like.
             for (int i = 0; i < list.tagCount(); i++) {
-                final long amount = amountOf(list.getCompoundTagAt(i));
+                final NBTTagCompound entry = list.getCompoundTagAt(i);
+                if (com.gtnhthing.util.ProgrammingCircuit.isCircuit(entry)) {
+                    continue;
+                }
+                final long amount = amountOf(entry);
                 if (amount > 0 && amount > Long.MAX_VALUE / scale) {
                     return false;
                 }
@@ -1238,7 +1334,11 @@ public class ContainerWcwt extends ContainerPatternTerm {
             return true;
         }
         for (int i = 0; i < list.tagCount(); i++) {
-            final long amount = amountOf(list.getCompoundTagAt(i));
+            final NBTTagCompound entry = list.getCompoundTagAt(i);
+            if (com.gtnhthing.util.ProgrammingCircuit.isCircuit(entry)) {
+                continue;
+            }
+            final long amount = amountOf(entry);
             if (amount > 0 && amount % scale != 0) {
                 return false;
             }
@@ -1249,6 +1349,10 @@ public class ContainerWcwt extends ContainerPatternTerm {
     private static void scaleAmounts(final NBTTagList list, final int scale, final boolean divide) {
         for (int i = 0; i < list.tagCount(); i++) {
             final NBTTagCompound entry = list.getCompoundTagAt(i);
+            // "编程器电路始终为一": the circuit picks the machine's recipe, so it is not an amount.
+            if (com.gtnhthing.util.ProgrammingCircuit.isCircuit(entry)) {
+                continue;
+            }
             final long amount = amountOf(entry);
             if (amount <= 0) {
                 continue;
@@ -1269,11 +1373,17 @@ public class ContainerWcwt extends ContainerPatternTerm {
 
     private static long greatestDivisor(final NBTTagList in, final NBTTagList out) {
         long gcd = 0;
+        // The circuit is not part of the ratio: "=1" must be able to bring a pattern down to one
+        // circuit instead of stopping at 1 because gcd(circuit=1, everything else) is 1 anyway.
         for (int i = 0; i < in.tagCount(); i++) {
-            gcd = gcd(gcd, amountOf(in.getCompoundTagAt(i)));
+            if (!com.gtnhthing.util.ProgrammingCircuit.isCircuit(in.getCompoundTagAt(i))) {
+                gcd = gcd(gcd, amountOf(in.getCompoundTagAt(i)));
+            }
         }
         for (int i = 0; i < out.tagCount(); i++) {
-            gcd = gcd(gcd, amountOf(out.getCompoundTagAt(i)));
+            if (!com.gtnhthing.util.ProgrammingCircuit.isCircuit(out.getCompoundTagAt(i))) {
+                gcd = gcd(gcd, amountOf(out.getCompoundTagAt(i)));
+            }
         }
         return gcd;
     }
@@ -1397,6 +1507,17 @@ public class ContainerWcwt extends ContainerPatternTerm {
     }
 
     /**
+     * The player this container belongs to, when running on the server.
+     *
+     * <p>
+     * Needed by the pattern write: the craftable flag reaches the terminal as a packet addressed to
+     * a player, not as a monitor change, so the tracker has to be told who to send it to.
+     */
+    private EntityPlayerMP serverPlayer() {
+        return this.getInventoryPlayer().player instanceof EntityPlayerMP player ? player : null;
+    }
+
+    /**
      * Hands the pattern in the edit slot to a provider - the 1.7.10 port of WCWT's
      * {@code uploadEditSlotPattern}.
      *
@@ -1422,6 +1543,11 @@ public class ContainerWcwt extends ContainerPatternTerm {
         if (pattern == null || !(pattern.getItem() instanceof ItemEncodedPattern)) {
             return uploadFailed("no encoded pattern in the edit slot", explicit);
         }
+        // A crafting pattern does not merely prefer a molecular assembler: nothing else can run it.
+        // The interface pushes it to the assembler it faces and to no other machine, so sending it
+        // into a macerator's interface leaves a perfectly valid pattern that never produces
+        // anything. The type therefore decides the target here, before any name or key does.
+        final boolean crafting = this.isCraftingPattern(pattern);
         final String key = recipeKey == null ? "" : recipeKey.trim();
         final String word = search == null ? "" : search.trim();
         // Nothing at all aims this upload: no NEI recipe key, no word in the box, no row selected.
@@ -1429,7 +1555,12 @@ public class ContainerWcwt extends ContainerPatternTerm {
         // hint the client sends. A missing hint used to fall through to "the first provider with a
         // free slot", which is how a macerator pattern ended up in a molecular assembler. Guessing
         // is exactly what the rule forbids, so it refuses and says why.
-        if (key.isEmpty() && word.isEmpty() && !explicit) {
+        //
+        // A crafting pattern is the one exception, and not a guess: it has exactly one legal kind of
+        // destination, so "the emptiest molecular assembler interface" is the answer no matter what
+        // the boxes say. Manual encoding never fills either box, and refusing those patterns would
+        // leave a hand-made crafting pattern with nowhere to go at all.
+        if (!crafting && key.isEmpty() && word.isEmpty() && !explicit) {
             LOG.info("[WCWT] upload refused: nothing names a provider (no key, no search, no row)");
             this.notifyUpload("gui.gtnhthing.upload.nokey");
             return false;
@@ -1446,11 +1577,13 @@ public class ContainerWcwt extends ContainerPatternTerm {
         // recipe could use, and the row already listing it makes the duplicate look like a bug.
         final long holder = providerHolding(pattern);
         LOG.info(
-            "[WCWT] upload check: key \"{}\", word \"{}\", preferred {}, providers {}, holders {}",
+            "[WCWT] upload check: key \"{}\", word \"{}\", crafting={}, preferred {}, providers {} ({} crafting), holders {}",
             key,
             word,
+            crafting,
             preferredId,
             this.providerTracker == null ? 0 : this.providerTracker.trackedCount(),
+            craftingProviderCount(),
             holder);
         if (holder > 0) {
             final PatternProviderTracker.Tracker owner = tracker(holder);
@@ -1458,42 +1591,135 @@ public class ContainerWcwt extends ContainerPatternTerm {
             this.notifyUpload("gui.gtnhthing.upload.duplicate", owner == null ? "?" : displayName(owner.name()));
             return false;
         }
+        // ECO's own router decides first. Its rules are the mod's, not this terminal's: which
+        // interface actually faces a molecular assembler, which bus belongs to which ECO cluster,
+        // which hatch is a GT pattern input, and - with GT installed - whether a machine can run
+        // the recipe at all. A name match knows none of that, which is exactly how patterns ended
+        // up in machines that never execute them.
+        final EcoIntegration.Route eco = EcoIntegration.route(this.currentGrid(), pattern, playerWorld());
+        if (eco != null && !eco.auto) {
+            LOG.info(
+                "[WCWT] upload refused by ECO routing: kind {}, reason {}, crafting={}",
+                eco.kind,
+                eco.reason,
+                crafting);
+            // ECO ships the translation for its own reason keys, so the player reads the mod's
+            // wording instead of a second, drifting copy of the same explanation.
+            this.notifyUpload(eco.reason);
+            return false;
+        }
+        long ecoTarget = -1;
+        if (eco != null) {
+            ecoTarget = trackerAt(eco.dimension, eco.x, eco.y, eco.z);
+            LOG.info(
+                "[WCWT] ECO routing: {} -> '{}' @ {}/{}/{}/{} slot {}, tracked={}",
+                eco.kind,
+                eco.name,
+                eco.dimension,
+                eco.x,
+                eco.y,
+                eco.z,
+                eco.slot,
+                ecoTarget);
+        }
         // WTCT's steps, in its order: the selected row when it can take the pattern, then the
         // provider the recipe key / search word names. There is no third step any more: with nothing
         // pointing at a machine the upload is refused above, instead of being parked in the first
-        // interface on the grid.
+        // interface on the grid. With ECO installed this only runs when ECO has no opinion.
         final String family = familyFor(key, word);
         String via = "selected row";
         long target = -1;
-        if (explicit) {
+        int targetSlot = -1;
+        // Only a plain AE2 interface has the same slot numbering in ECO's view and in the tracker's
+        // inventory. An ECO pattern domain spans several buses, so its slot index means nothing on
+        // one bus row; those targets are written through ECO's own slot access below instead.
+        final boolean ecoSlotMatchesRow = "ae2".equals(eco == null ? "" : eco.kind)
+            || "ae2_dual".equals(eco == null ? "" : eco.kind);
+        if (ecoTarget > 0 && ecoSlotMatchesRow) {
+            target = ecoTarget;
+            targetSlot = eco.slot;
+            via = "ECO routing (" + eco.kind + ")";
+        } else if (eco != null) {
+            // Untracked (a GT/GTNL pattern hatch) or a multi-bus ECO domain: there is no single row
+            // whose slot numbering matches, so ECO's own slot access does the write. The export slot
+            // is cleared exactly as on the tracked path.
+            if (EcoIntegration.commit(eco, pattern)) {
+                this.clearLastUpload();
+                this.patternSlotOut.putStack(null);
+                refillBlankPattern();
+                this.detectAndSendChanges();
+                LOG.info("[WCWT] upload -> ECO target '{}' ({}) slot {}", eco.name, eco.kind, eco.slot);
+                this.notifyUpload("gui.gtnhthing.upload.success", eco.name);
+                return true;
+            }
+            return uploadFailed("ECO chose " + eco.name + " but the slot write failed", true);
+        }
+        if (target < 0 && explicit) {
             final PatternProviderTracker.Tracker selected = this.tracker(preferredId);
             // The key outranks the selection. A row the player picked for one recipe must not take a
             // pattern that belongs to another machine, or the key would only be decoration - which
             // is the "it ignores the recipe key" report.
-            if (firstSlot(selected) >= 0 && (key.isEmpty() || matchesProvider(selected, family, word))) {
-                target = preferredId;
+            if (selected != null && firstSlot(selected) >= 0) {
+                if (crafting) {
+                    // Same rule for the selected row: picking a macerator does not make it able to
+                    // run a workbench recipe. 1.21 has no such choice to make - it only uploads a
+                    // crafting pattern to a crafting system - so the row loses to the type here.
+                    if (selected.isCraftingPatternProvider()) {
+                        target = preferredId;
+                    }
+                } else if (selected.isCraftingPatternProvider()) {
+                    // The other direction of the same rule, and the exact hole that let a slime-ball
+                    // pattern into an assembler interface: a molecular assembler only crafts, so the
+                    // interface facing it pushes a processing pattern into a machine that will never
+                    // run it. 1.21 has no such choice - its upload targets are already filtered by
+                    // type - and ECO's GT probe never matches an assembler either. Selecting the row
+                    // therefore cannot override the type here.
+                    LOG.info("[WCWT] selected row {} is a crafting provider, processing pattern not sent", preferredId);
+                } else if (key.isEmpty() || matchesProvider(selected, family, word)) {
+                    target = preferredId;
+                }
             }
         }
-        if (target < 0 && (!family.isEmpty() || !word.isEmpty())) {
-            target = providerForSearch(word, family);
-            via = family.isEmpty() ? "name match \"" + word + "\"" : "recipe family \"" + family + "\"";
+        if (target < 0 && (!family.isEmpty() || !word.isEmpty() || crafting)) {
+            target = providerForSearch(word, family, crafting);
+            via = crafting ? "crafting machine"
+                : family.isEmpty() ? "name match \"" + word + "\"" : "recipe family \"" + family + "\"";
         }
         final PatternProviderTracker.Tracker tracker = this.tracker(target);
         if (tracker == null) {
+            if (crafting) {
+                // Its own line: "no provider matching 研磨机" would be a lie when what is missing is
+                // a molecular assembler, and the player has no way to guess that from it.
+                LOG.info("[WCWT] upload refused: no crafting provider (molecular assembler) tracked");
+                this.notifyUpload("gui.gtnhthing.upload.nocrafting");
+                return false;
+            }
             return uploadFailed(
                 "no free provider" + (family.isEmpty() ? "" : " for family \"" + family + "\"")
                     + (word.isEmpty() ? "" : " matching \"" + word + "\"")
                     + (key.isEmpty() ? "" : " (key " + key + ")"),
                 true);
         }
+        // Last gate, whatever routed the pattern here: ECO, the selected row or a name match. A
+        // molecular assembler's interface and a GT machine's interface are not interchangeable, and
+        // one wrong path is enough to make the upload look random. The type decides, not the path.
+        if (crafting != tracker.isCraftingPatternProvider()) {
+            LOG.info(
+                "[WCWT] upload refused: provider {} craftingProvider={} but pattern crafting={}",
+                target,
+                tracker.isCraftingPatternProvider(),
+                crafting);
+            this.notifyUpload(crafting ? "gui.gtnhthing.upload.nocrafting" : "gui.gtnhthing.upload.processingonly");
+            return false;
+        }
         if (containsPattern(tracker, pattern)) {
             return uploadFailed("provider " + target + " already holds this pattern", true);
         }
-        final int free = firstSlot(tracker);
+        final int free = targetSlot >= 0 ? targetSlot : firstSlot(tracker);
         if (free < 0) {
             return uploadFailed("provider " + target + " has no free slot", true);
         }
-        tracker.set(free, pattern.copy());
+        tracker.set(free, pattern.copy(), serverPlayer());
         // Remember where this pattern went, so Shift+encode can take it back (see undoLastUpload).
         // One step only: the next upload overwrites this, which is what "last uploaded pattern"
         // means in 1.21 as well.
@@ -1542,9 +1768,8 @@ public class ContainerWcwt extends ContainerPatternTerm {
         final ItemStack inSlot = tracker == null ? null : tracker.stack(this.lastUploadSlot);
         if (inSlot == null || !Platform.isSameItemPrecise(inSlot, this.lastUploadPattern)) {
             // Not in the AE2 provider any more. ECO keeps its own pattern storage, so that is the
-            // next place the same pattern can legitimately be - and the only one Shift+encode can
-            // still take it back from on 1.7.10 (see EcoIntegration for why uploading into ECO is
-            // not wired up yet).
+            // next place the same pattern can legitimately be - either because ECO routed the
+            // upload there in the first place, or because the network moved it on.
             if (com.gtnhthing.integration.EcoIntegration.takeBack(this.currentGrid(), this.lastUploadPattern)) {
                 LOG.info("[WCWT] undo: pattern taken back from ECO pattern storage");
                 returnPattern(this.lastUploadPattern.copy());
@@ -1561,7 +1786,7 @@ public class ContainerWcwt extends ContainerPatternTerm {
             this.clearLastUpload();
             return false;
         }
-        tracker.set(this.lastUploadSlot, null);
+        tracker.set(this.lastUploadSlot, null, serverPlayer());
         if (this.providerTracker != null) {
             this.providerTracker.pushSlot(this.lastUploadProvider, this.lastUploadSlot);
         }
@@ -1633,6 +1858,46 @@ public class ContainerWcwt extends ContainerPatternTerm {
     }
 
     /** Every refusal says why: "the arrow did nothing" has five different causes. */
+    /**
+     * True when the pattern holds a workbench recipe rather than a machine one.
+     *
+     * <p>
+     * {@code PatternHelper} reads a boolean named {@code crafting} from the stack's tag, but going
+     * through {@link ICraftingPatternItem} keeps a mod that supplies its own details type working
+     * as well. Only the vanilla recipe lookup needs the world, which is why the player's is used
+     * instead of a fabricated one; the tag is the fallback for a pattern the details type refuses.
+     */
+    private boolean isCraftingPattern(final ItemStack pattern) {
+        if (pattern == null || !(pattern.getItem() instanceof ICraftingPatternItem item)) {
+            return false;
+        }
+        final ICraftingPatternDetails details = item
+            .getPatternForItem(pattern, this.getInventoryPlayer().player.worldObj);
+        if (details != null) {
+            return details.isCraftable();
+        }
+        final NBTTagCompound tag = pattern.getTagCompound();
+        return tag != null && tag.getBoolean("crafting");
+    }
+
+    /**
+     * How many tracked providers can run a crafting pattern - the shortlist a crafting pattern is
+     * allowed to land on. Only used by the upload log line, so a "nothing to upload to" report can
+     * be told apart from "there is no molecular assembler on this network".
+     */
+    private int craftingProviderCount() {
+        if (this.providerTracker == null) {
+            return 0;
+        }
+        int count = 0;
+        for (final PatternProviderTracker.Tracker tracker : this.providerTracker.all()) {
+            if (tracker.isCraftingPatternProvider()) {
+                count++;
+            }
+        }
+        return count;
+    }
+
     private boolean uploadFailed(final String reason, final boolean report) {
         LOG.info("[WCWT] upload refused: {}", reason);
         if (report) {
@@ -1662,10 +1927,20 @@ public class ContainerWcwt extends ContainerPatternTerm {
         if (tracker == null || this.patternCacheSlots.isEmpty()) {
             return 0;
         }
+        final boolean craftingTarget = tracker.isCraftingPatternProvider();
         int moved = 0;
+        int wrongType = 0;
         for (final SlotRestrictedInput slot : this.patternCacheSlots) {
             final ItemStack cached = slot.getStack();
             if (cached == null || !(cached.getItem() instanceof ItemEncodedPattern)) {
+                continue;
+            }
+            // The cache holds both kinds side by side, and the row the arrow points at can only run
+            // one of them. Moving the other kind in would fill the machine's slots with patterns it
+            // will never execute - the same "upload succeeded, nothing ever crafts" report the
+            // per-pattern upload avoids above.
+            if (this.isCraftingPattern(cached) != craftingTarget) {
+                wrongType++;
                 continue;
             }
             if (containsPattern(tracker, cached)) {
@@ -1675,7 +1950,7 @@ public class ContainerWcwt extends ContainerPatternTerm {
             if (free < 0) {
                 break; // provider is full
             }
-            tracker.set(free, cached.copy());
+            tracker.set(free, cached.copy(), serverPlayer());
             slot.putStack(null);
             if (this.providerTracker != null) {
                 this.providerTracker.pushSlot(id, free);
@@ -1686,9 +1961,11 @@ public class ContainerWcwt extends ContainerPatternTerm {
             refillBlankPattern();
             this.detectAndSendChanges();
         }
-        LOG.info("[WCWT] cache upload -> provider {} : {} pattern(s)", id, moved);
+        LOG.info("[WCWT] cache upload -> provider {} : {} pattern(s), {} wrong type", id, moved, wrongType);
         if (moved > 0) {
             this.notifyUpload("gui.gtnhthing.upload.cache", moved, tracker.name());
+        } else if (wrongType > 0) {
+            this.notifyUpload("gui.gtnhthing.upload.cache.wrongtype", tracker.name());
         } else {
             this.notifyUpload("gui.gtnhthing.upload.cache.none", tracker.name());
         }
@@ -1698,6 +1975,34 @@ public class ContainerWcwt extends ContainerPatternTerm {
     /** Providers on this grid, by the id the management panel is holding. */
     private PatternProviderTracker.Tracker tracker(final long id) {
         return this.providerTracker == null ? null : this.providerTracker.byId(id);
+    }
+
+    /**
+     * The tracked provider sitting at one block position, or -1.
+     *
+     * <p>
+     * ECO hands back a target by position (its target interface has no ids), while this terminal
+     * addresses providers by id. Matching on the block coordinates bridges the two without teaching
+     * either side about the other's model: the write still goes through the tracker, so the row,
+     * the crafting cache and the undo all keep working exactly as on a self-chosen target.
+     */
+    private long trackerAt(final int dim, final int x, final int y, final int z) {
+        if (this.providerTracker == null) {
+            return -1;
+        }
+        for (final PatternProviderTracker.Tracker candidate : this.providerTracker.all()) {
+            if (candidate.dim() == dim && candidate.x() == x && candidate.y() == y && candidate.z() == z) {
+                return candidate.id();
+            }
+        }
+        return -1;
+    }
+
+    /** The world the opening player is in; ECO needs it to decode the pattern. */
+    private net.minecraft.world.World playerWorld() {
+        final net.minecraft.entity.player.EntityPlayer player = this.getInventoryPlayer() == null ? null
+            : this.getInventoryPlayer().player;
+        return player == null ? null : player.worldObj;
     }
 
     /**
@@ -1787,8 +2092,14 @@ public class ContainerWcwt extends ContainerPatternTerm {
      * <p>
      * Within the winning group the emptiest provider takes the pattern, so a machine with ten
      * interfaces keeps filling the one with room instead of piling onto the first.
+     *
+     * <p>
+     * A crafting pattern ignores the key and the search word entirely and looks only at {@link
+     * PatternProviderTracker.Tracker#isCraftingPatternProvider()}: no word in the box can make a
+     * macerator able to run a workbench recipe, and letting the name match decide was what put
+     * crafting patterns into assembly machines whose Chinese name happens to contain 装配.
      */
-    private long providerForSearch(final String search, final String family) {
+    private long providerForSearch(final String search, final String family, final boolean crafting) {
         if (this.providerTracker == null) {
             return -1;
         }
@@ -1799,12 +2110,30 @@ public class ContainerWcwt extends ContainerPatternTerm {
         int byFamilyFree = 0;
         long byName = -1;
         int byNameFree = 0;
+        long craftingTarget = -1;
+        int craftingFree = 0;
         for (final PatternProviderTracker.Tracker tracker : this.providerTracker.all()) {
+            // 1.7.10's interface terminal keeps a per-interface "hidden" flag, and a hidden
+            // interface is by definition one the player does not want to see or fill. Skipping it
+            // also fixes the first-empty-provider bias: an interface nobody maintains is the one
+            // with the most free slots, so it won the "emptiest wins" rule almost every time and
+            // swallowed uploads into a machine that was never on the crafting path.
+            if (!tracker.shouldDisplay()) {
+                continue;
+            }
+            if (crafting != tracker.isCraftingPatternProvider()) {
+                continue;
+            }
             final int free = freeSlots(tracker);
             if (free <= 0) {
                 continue;
             }
-            if (!family.isEmpty() && family.equals(machineFamily(tracker.name()))) {
+            if (crafting) {
+                if (free > craftingFree) {
+                    craftingTarget = tracker.id();
+                    craftingFree = free;
+                }
+            } else if (!family.isEmpty() && family.equals(machineFamily(tracker.name()))) {
                 if (free > byFamilyFree) {
                     byFamily = tracker.id();
                     byFamilyFree = free;
@@ -1814,7 +2143,7 @@ public class ContainerWcwt extends ContainerPatternTerm {
                 byNameFree = free;
             }
         }
-        return byFamily >= 0 ? byFamily : byName;
+        return crafting ? craftingTarget : byFamily >= 0 ? byFamily : byName;
     }
 
     /** How many pattern slots a provider still has empty. */
@@ -2152,6 +2481,9 @@ public class ContainerWcwt extends ContainerPatternTerm {
         }
         final long started = System.nanoTime();
         final PacketInterfaceTerminalUpdate update = this.providerTracker.poll();
+        // Pattern slots changed by a hopper or by the machine's own GUI: the marker on the terminal
+        // has to follow those too, and only the container knows which player to tell.
+        this.providerTracker.pushExternalChanges(serverPlayer);
         if (update != null) {
             update.encode();
             NetworkHandler.instance.sendTo(update, serverPlayer);
@@ -2483,13 +2815,13 @@ public class ContainerWcwt extends ContainerPatternTerm {
 
     public void copyMagnetUp() {
         if (this.wcwt != null) {
-            this.wcwt.copyMagnetPickupToInsert();
+            this.wcwt.copyMagnetInsertToPickup();
         }
     }
 
     public void copyMagnetDown() {
         if (this.wcwt != null) {
-            this.wcwt.copyMagnetInsertToPickup();
+            this.wcwt.copyMagnetPickupToInsert();
         }
     }
 

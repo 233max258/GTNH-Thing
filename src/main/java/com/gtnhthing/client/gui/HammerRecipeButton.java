@@ -252,6 +252,12 @@ public class HammerRecipeButton extends GuiOverlayButton {
         // Back to the terminal first, like NEI's own overlay button does - the server still holds
         // the terminal's container, and the screen the player looks at becomes the terminal again.
         this.firstGui.mc.displayGuiScreen(this.firstGui);
+        // The grid now holds a crafting recipe, which no machine owns - so the recipe key NEI left
+        // from the previous page must not survive to aim the upload. Without this the pattern made
+        // from the hammer pull went to the last processing page's machine.
+        if (this.firstGui instanceof com.gtnhthing.client.gui.GuiWcwt wcwt) {
+            wcwt.clearInheritedRecipe();
+        }
         final List<PositionedStack> ingredients = this.handlerRef.handler
             .getIngredientStacks(this.handlerRef.recipeIndex);
         try {

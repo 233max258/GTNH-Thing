@@ -37,6 +37,8 @@ public final class WcwtNetwork {
         CHANNEL.registerMessage(PacketNeiRecipe.Handler.class, PacketNeiRecipe.class, 1, Side.SERVER);
         // The magnet hotkey has to work with no screen open, so it cannot ride the action packet.
         CHANNEL.registerMessage(PacketMagnetToggle.Handler.class, PacketMagnetToggle.class, 2, Side.SERVER);
+        // The other direction only: provider positions live on the server, so the client asks and the
+        // answer comes back here (1.21's highlight button needs AE2's block highlighter on the client).
     }
 
     public static void send(final String name, final int value, final NBTTagCompound tag) {

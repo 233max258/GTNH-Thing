@@ -37,8 +37,10 @@ public final class WcwtClientConfig {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting()
         .create();
     private static final String KEY_MULTIPLIER_EDITOR = "patternMultiplierApplyToEditorProcessing";
+    private static final String KEY_COMPACT_EMPTY_SLOTS = "patternManagementAutoCompactEmptySlots";
 
     private static boolean multiplierAppliesToEditor = true;
+    private static boolean compactEmptySlots = true;
     private static boolean loaded;
 
     private WcwtClientConfig() {}
@@ -52,6 +54,26 @@ public final class WcwtClientConfig {
     public static void setPatternMultiplierApplyToEditorProcessing(final boolean value) {
         load();
         multiplierAppliesToEditor = value;
+        save();
+    }
+
+    /**
+     * 1.21: {@code patternManagementAutoCompactEmptySlots}, default {@code true}.
+     *
+     * <p>
+     * With this on, the management list only lays out pattern slots that actually hold a pattern, so
+     * pulling a pattern out makes the cell disappear on the next sync instead of leaving an empty
+     * 18x18 box behind. 1.21 added the option because compacting makes a provider's slots jump
+     * around as patterns come and go; the switch keeps the old fixed grid available.
+     */
+    public static boolean patternManagementAutoCompactEmptySlots() {
+        load();
+        return compactEmptySlots;
+    }
+
+    public static void setPatternManagementAutoCompactEmptySlots(final boolean value) {
+        load();
+        compactEmptySlots = value;
         save();
     }
 
@@ -82,6 +104,10 @@ public final class WcwtClientConfig {
                 multiplierAppliesToEditor = root.get(KEY_MULTIPLIER_EDITOR)
                     .getAsBoolean();
             }
+            if (root.has(KEY_COMPACT_EMPTY_SLOTS)) {
+                compactEmptySlots = root.get(KEY_COMPACT_EMPTY_SLOTS)
+                    .getAsBoolean();
+            }
         } catch (final Exception ignored) {
             // A broken file only costs the option its non-default value.
         }
@@ -94,6 +120,7 @@ public final class WcwtClientConfig {
         }
         final JsonObject root = new JsonObject();
         root.addProperty(KEY_MULTIPLIER_EDITOR, multiplierAppliesToEditor);
+        root.addProperty(KEY_COMPACT_EMPTY_SLOTS, compactEmptySlots);
         try {
             final File parent = file.getParentFile();
             if (parent != null) {
