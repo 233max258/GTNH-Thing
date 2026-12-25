@@ -75,6 +75,12 @@ public class PacketWcwtAction implements IMessage {
                 case "Crafting.ClearToPlayer" -> container.clearCraftingGridToPlayer();
                 case "Settings.Restock" -> container.setRestockEnabled(message.value == 1);
                 case "Settings.Magnet" -> container.setMagnetMode(message.value);
+                case "Settings.PickBlock" -> container.setPickBlockEnabled(message.value == 1);
+                case "Settings.CraftIfMissing" -> container.setCraftIfMissingEnabled(message.value == 1);
+                // WTCT's three encoding switches.
+                case "Settings.CircuitAlwaysOne" -> container.setCircuitAlwaysOne(message.value == 1);
+                case "Settings.StashAmbiguous" -> container.setStashAmbiguousUpload(message.value == 1);
+                case "Settings.HotIngotToCold" -> container.setHotIngotToCold(message.value == 1);
                 // 1.21 MagnetMenu's five registered client actions, one for one.
                 case "Magnet.TogglePickupMode" -> container.toggleMagnetPickupMode();
                 case "Magnet.ToggleInsertMode" -> container.toggleMagnetInsertMode();

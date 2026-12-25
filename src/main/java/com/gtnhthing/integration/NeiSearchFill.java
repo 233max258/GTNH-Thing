@@ -80,10 +80,21 @@ public final class NeiSearchFill implements IContainerInputHandler {
         if (keyCode != FILL_KEY || !NEIClientConfig.isLoaded()) {
             return false;
         }
-        // Terminals only. A machine GUI's text box is not a search box, and an item name dropped
-        // into it would be a surprising edit of the player's own input.
+        // Outside AE screens only target NEI's own search, never a machine's text fields.
         if (!(gui instanceof AEBaseGui)) {
-            return false;
+            if (NeiNetworkAccess.terminal() == null || neiSearchFocused()
+                || LayoutManager.searchField == null
+                || NEIClientConfig.isHidden()
+                || !NEIClientConfig.isEnabled()) return false;
+            final ItemStack item = GuiContainerManager.getStackMouseOver(gui);
+            if (item == null || item.getItem() == null) return false;
+            final String id = net.minecraft.item.Item.itemRegistry.getNameForObject(item.getItem());
+            if (codechicken.nei.NEIClientUtils.altKey() && id != null && id.indexOf(':') > 0) {
+                LayoutManager.searchField.setText("@" + id.substring(0, id.indexOf(':')));
+            } else {
+                LayoutManager.searchField.setText(NeiText.escape(NeiText.displayName(item)));
+            }
+            return true;
         }
         if (neiSearchFocused()) {
             // NEI's own search box is taking keys; it is not ours to fill.
@@ -92,6 +103,15 @@ public final class NeiSearchFill implements IContainerInputHandler {
         final ItemStack hovered = GuiContainerManager.getStackMouseOver(gui);
         if (hovered == null || hovered.getItem() == null) {
             return false;
+        }
+        if (Keyboard.isKeyDown(Keyboard.KEY_LMENU) || Keyboard.isKeyDown(Keyboard.KEY_RMENU)) {
+            final String id = net.minecraft.item.Item.itemRegistry.getNameForObject(hovered.getItem());
+            if (id != null && id.indexOf(':') > 0) {
+                final MEGuiTextField box = primarySearchField(gui);
+                if (box == null) return false;
+                box.setText("@" + id.substring(0, id.indexOf(':')));
+                return true;
+            }
         }
         if (gui instanceof GuiWcwt wcwt) {
             return wcwt.fillSearchFromHoveredItem(hovered);
@@ -118,6 +138,7 @@ public final class NeiSearchFill implements IContainerInputHandler {
      */
     @Override
     public boolean mouseClicked(final GuiContainer gui, final int mousex, final int mousey, final int button) {
+        if (NeiNetworkAccess.click(gui, mousex, mousey, button)) return true;
         if (button != 0 && button != 1) {
             return false;
         }

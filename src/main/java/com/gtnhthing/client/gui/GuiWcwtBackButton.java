@@ -23,13 +23,10 @@ public class GuiWcwtBackButton extends GuiButton implements ITooltip {
     private static final ResourceLocation TEXTURE = new ResourceLocation(
         "gtnhthing",
         "textures/guis/ae2_toolbar_states.png");
-    /** AE2's states.png: the idle 20x20 tab, the 22x22 hovered one, the 16x16 arrow inside it. */
+    /** AE2's states.png: the idle 20x20 tab, the 16x16 arrow inside it. */
     private static final int TAB_U = 160;
     private static final int TAB_V = 192;
     private static final int TAB_SIZE = 20;
-    private static final int FOCUS_U = 160;
-    private static final int FOCUS_V = 224;
-    private static final int FOCUS_SIZE = 22;
     private static final int ICON_U = 96;
     private static final int ICON_V = 16;
     private static final int ICON_SIZE = 16;
@@ -76,22 +73,16 @@ public class GuiWcwtBackButton extends GuiButton implements ITooltip {
         if (!this.visible) {
             return;
         }
-        // The hovered plate is two pixels larger; the hit area stays the tab's own 20x20.
+        // The plate never changes on hover: the focused 22x22 sprite is AE2's blue tab and every back
+        // button in this mod keeps the plain tab.
         this.field_146123_n = mouseX >= this.xPosition && mouseX < this.xPosition + this.width
             && mouseY >= this.yPosition
             && mouseY < this.yPosition + this.height;
-        final int size = this.field_146123_n ? FOCUS_SIZE : TAB_SIZE;
         GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
         mc.getTextureManager()
             .bindTexture(TEXTURE);
         // The atlas is 256x256, exactly the divisor drawTexturedModalRect uses.
-        this.drawTexturedModalRect(
-            this.xPosition,
-            this.yPosition,
-            this.field_146123_n ? FOCUS_U : TAB_U,
-            this.field_146123_n ? FOCUS_V : TAB_V,
-            size,
-            size);
+        this.drawTexturedModalRect(this.xPosition, this.yPosition, TAB_U, TAB_V, TAB_SIZE, TAB_SIZE);
         this.drawTexturedModalRect(
             this.xPosition + ICON_DX,
             this.yPosition + ICON_DY,

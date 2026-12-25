@@ -22,7 +22,11 @@ dependencies {
     }
 
     // AE2 的 ToolWirelessTerminal 签名引用了 Baubles / IC2 / CoFH 的类型，编译期必须可见
+    // AE2's part superclass exposes optional IPipeConnection in its class signature.
+    compileOnly("com.github.GTNewHorizons:BuildCraft:7.1.64:dev") { transitive = false }
     compileOnlyApi("com.github.GTNewHorizons:Baubles-Expanded:2.2.27-GTNH:dev")
+    compileOnly("com.github.GTNewHorizons:GT5-Unofficial:5.09.54.183:dev") { transitive = false }
+    compileOnly("it.unimi.dsi:fastutil:8.5.18")
     compileOnly("net.industrial-craft:industrialcraft-2:2.2.828-experimental:dev")
     compileOnly("curse.maven:cofh-core-69162:2388751")
 
@@ -56,17 +60,25 @@ dependencies {
     devOnlyNonPublishable rfg.deobf(files("libs/structurelib-1.4.47.jar"))
 
     // ---- 从 GTNH 2.9 实机实例抽出的两个可选 mod，只进开发运行期 --------------------
-    // 拼音搜索（NECh）：**不能进 dev**。它是生产 jar，方法名还是 SRG（func_71560_a 等），
-    // 在 dev 的 MCP 名环境里 preInit 直接 NoSuchMethodError: ClientCommandHandler.func_71560_a。
-    // 但也不需要它进 dev —— AE2 的 ItemRepo 在搜索时是直接向 NEI.searchField.getFilter(...)
-    // 要过滤器的，NECh 改写的正是 NEI 的搜索解析器，所以实机上只要 NECh 在，终端搜索框
-    // 自动支持全拼/首字母/多音字，本模组不需要写任何拼音代码。
-    // compileOnly files("libs/nech-0.1.5.jar")
+    // 拼音搜索（NECh）：实例里抽的是生产 jar（方法名 SRG），直接进 dev 会炸 preInit；
+    // 与 ECO 同样过 rfg.deobf 重映射成 MCP 名后即可真正加载。重映射改写了 NEI 的搜索解析器，
+    // 所以 dev 里的 AE2/NEI 搜索框现在也自动支持全拼/首字母/多音字；本模组的
+    // PatternManagementPanel / GuiProviderSelectScreen 搜索路径同样受益。
+    devOnlyNonPublishable rfg.deobf(files("libs/nech-0.1.5.jar"))
     // Mouse Tweaks：作用于真实的 Container/Slot，AE2 终端的格子本来就是真 Slot，
     // 滚轮搬运、右键均分、左键逐个放置这些手势本来就能生效；抽进来是为了 dev 与实机一致。
     // 注意必须用 maven 的 :dev（remap 过）——直接塞实例里的生产 jar 会
     // NoSuchMethodError: Minecraft.func_71410_x()，因为 dev 是 MCP 名。
     devOnlyNonPublishable("com.github.GTNewHorizons:MouseTweaks:2.5.4-GTNH:dev")
+
+    // ---- GTNH-ClientTweaks（2.9 实机客户端增强）只进开发运行期 --------------------------
+    // 发布包是 SRG 名（如 KeyBinding.func_151468_f），直接放进 run/client/mods 在 dev 的
+    // MCP 环境会 NoSuchMethodError；和上面 ECO/NECh 一样过 rfg.deobf 重映射后再在 dev 加载，
+    // 用它与本模组一起联调兼容性（界面缩放、菜单钩子、TConstruct 合成站布局补丁等）。
+    // 原版 jar 里的 ASM 补丁类把 SRG 名（field_71474_y 等）写成字符串常量再注入原版类，
+    // dev 的 MCP 环境不认识这些名字（开启小数 GUI 缩放时 ScaledResolution 会 NoSuchFieldError）。
+    // libs 里另存了一份只把这些字符串常量翻译成 MCP 名的 dev 专用副本；原 jar 保持不动。
+    devOnlyNonPublishable rfg.deobf(files("libs/GTNH-ClientTweaks-2.9-0.4.1-beta1-dev.jar"))
 }
 
 configurations.configureEach {
@@ -77,4 +89,8 @@ configurations.configureEach {
     }
     exclude group: "com.github.GTNewHorizons", module: "CodeChickenLib"
     exclude group: "com.github.GTNewHorizons", module: "Baubles"
+    // NEI 会传递 org.antlr:antlr4（语法编译工具，Java 11 字节码）。1.7.10 的 ASM 5.0.3 读不了
+    // class version 55，FML 扫描类路径时直接抛 IllegalArgumentException 崩在加载阶段；运行期真正
+    // 需要的是 antlr4-runtime，工具包不需要，排掉即可。
+    exclude group: "org.antlr", module: "antlr4"
 }

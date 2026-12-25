@@ -2,9 +2,11 @@ package com.gtnhthing;
 
 import net.minecraftforge.common.MinecraftForge;
 
+import com.gtnhthing.integration.WcwtCraftRequests;
 import com.gtnhthing.inventory.InventoryHandler;
 import com.gtnhthing.proxy.CommonProxy;
 
+import cpw.mods.fml.common.FMLCommonHandler;
 import cpw.mods.fml.common.Mod;
 import cpw.mods.fml.common.SidedProxy;
 import cpw.mods.fml.common.event.FMLInitializationEvent;
@@ -23,8 +25,9 @@ import cpw.mods.fml.common.network.NetworkRegistry;
     modid = GTNHThing.MODID,
     name = GTNHThing.NAME,
     version = Tags.VERSION,
-    dependencies = "required-after:appliedenergistics2;required-after:ae2fc",
-    acceptedMinecraftVersions = "[1.7.10]")
+    dependencies = "required-after:appliedenergistics2;required-after:ae2fc;required-after:IC2;after:gregtech",
+    acceptedMinecraftVersions = "[1.7.10]",
+    guiFactory = "com.gtnhthing.config.GTNHThingConfigGuiFactory")
 public class GTNHThing {
 
     public static final String MODID = "gtnhthing";
@@ -38,18 +41,31 @@ public class GTNHThing {
 
     @Mod.EventHandler
     public void preInit(FMLPreInitializationEvent event) {
+        com.gtnhthing.config.GTNHThingConfig.load(event);
+        com.gtnhthing.vajra.VajraMod.preInit();
         proxy.preInit();
         MinecraftForge.EVENT_BUS.register(this);
+        // The Ctrl+hammer's crafting plans outlive the terminal container they start from.
+        FMLCommonHandler.instance()
+            .bus()
+            .register(new WcwtCraftRequests());
     }
 
     @Mod.EventHandler
     public void init(FMLInitializationEvent event) {
         NetworkRegistry.INSTANCE.registerGuiHandler(instance, new InventoryHandler());
+        com.gtnhthing.vajra.VajraMod.registerGTTools("Init");
         proxy.init();
     }
 
     @Mod.EventHandler
+    public void loadComplete(cpw.mods.fml.common.event.FMLLoadCompleteEvent event) {
+        com.gtnhthing.vajra.VajraMod.registerGTTools("LoadComplete");
+    }
+
+    @Mod.EventHandler
     public void postInit(FMLPostInitializationEvent event) {
+        com.gtnhthing.vajra.VajraMod.postInit();
         proxy.postInit();
     }
 }

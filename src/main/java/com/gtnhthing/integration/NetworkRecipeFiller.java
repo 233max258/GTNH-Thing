@@ -44,9 +44,9 @@ import appeng.util.prioitylist.IPartitionList;
  *
  * <p>
  * The {@code AutoFillSink} is the Ctrl+hammer hook - the cells that stayed empty get reported so the
- * network can be asked to craft them (ae2helpers' job on 1.21). It is carried through unchanged but
- * never wired up here: the 1.7.10 WTCT build leaves it off too ("no auto-fill watch for now"), and
- * submitting crafting jobs is a separate, crash-prone piece of work.
+ * network can be asked to craft them. {@code ContainerWcwt} supplies one when the hammer was
+ * Ctrl-clicked and submits the crafting jobs itself; the reference build leaves it off ("no auto-fill
+ * watch for now"), so nothing here depends on it.
  */
 public final class NetworkRecipeFiller {
 

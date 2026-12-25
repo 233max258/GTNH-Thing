@@ -117,11 +117,15 @@ public class GuiWcwt extends GuiPatternTerm implements IInterfaceTerminalPostUpd
         .getLogger("GTNHThing/WCWT");
     private static final long SLOW_OPEN_NS = 25_000_000L;
     private static final long SLOW_FRAME_NS = 20_000_000L;
+
+    /** 1.21 WCWT's extended-UI drive button; the art lives on wcwt_states.png, not vanilla. */
+    private static final int DRIVE_BUTTON_ID = 9001;
     /**
      * The per-cell hover probe was the instrument for the misaligned marker; it prints three lines per
      * hovered cell, which is noise in a normal session. Switch it back on with
      * {@code -Dwcwt.debug.cell=true} when the marker needs chasing again.
      */
+    private static final boolean DEBUG_LAYOUT = Boolean.getBoolean("wcwt.debug.layout");
     private static final boolean DEBUG_CELL = Boolean.getBoolean("wcwt.debug.cell");
 
     private static final ResourceLocation BACKGROUND = new ResourceLocation("gtnhthing", "textures/guis/wcwt.png");
@@ -522,6 +526,96 @@ public class GuiWcwt extends GuiPatternTerm implements IInterfaceTerminalPostUpd
      */
     private final GuiWcwtSettingsButton settingsButton = new GuiWcwtSettingsButton(0, 0, 0);
     /**
+     * 1.21 WCWT's extended-UI drive button ({@code ExtendedUIButton}, DRIVE variant), riding under
+     * the gear in the same left column - the art is the reference's own {@code wcwt_states.png}. It
+     * only exists while the drive card sits in the upgrade column.
+     */
+    private final GuiWcwtDriveButton driveButton = new GuiWcwtDriveButton(DRIVE_BUTTON_ID, 0, 0);
+
+    /**
+     * 1.21's drive panel is a page of the terminal screen, not a window of its own; so is this: the
+     * widget is owned here, drawn after the terminal and given the events that land on it.
+     */
+    private GuiWcwtDrive drivePanel;
+
+    /**
+     * True while the mouse button held down was pressed outside the terminal window, i.e. on the
+     * drive panel. {@code GuiContainer.mouseReleased} turns such a release into slot -999, which
+     * drops the carried stack; the panel's own gestures must not be read that way.
+     */
+    private boolean drivePressOutside;
+    private int drivePaintButton = -1;
+
+    // NEI owns the cursor even after the mouse button is released, just like AEBaseGui.
+    private static codechicken.nei.PanelWidget<?> driveCursor() {
+        final codechicken.nei.BookmarkPanel bookmarks = codechicken.nei.LayoutManager.bookmarkPanel;
+        if (bookmarks != null && bookmarks.draggedStack != null) return bookmarks;
+        final codechicken.nei.ItemPanel items = codechicken.nei.LayoutManager.itemPanel;
+        return items != null && items.draggedStack != null ? items : null;
+    }
+
+    public ItemStack driveStackAt(final int x, final int y) {
+        return this.drivePanel == null ? null : this.drivePanel.stackAt(x, y);
+    }
+
+    public boolean hasDrivePanel() {
+        return this.drivePanel != null;
+    }
+
+    /**
+     * Accessors the drive panel needs to paint with this screen's own renderer and window metrics;
+     * those members are {@code protected} in vanilla's classes and out of reach from another
+     * package.
+     */
+    net.minecraft.client.gui.FontRenderer driveFont() {
+        return this.fontRendererObj;
+    }
+
+    int driveGuiLeft() {
+        return this.guiLeft;
+    }
+
+    int driveGuiTop() {
+        return this.guiTop;
+    }
+
+    int driveXSize() {
+        return this.xSize;
+    }
+
+    int driveYSize() {
+        return this.ySize;
+    }
+
+    /** The inventory GTNH AE2's priority window builds its own container from. */
+    InventoryPlayer wcwtInventory() {
+        return this.mc.thePlayer.inventory;
+    }
+
+    /**
+     * Hands the display to GTNH AE2's own priority window for one drive in the drive panel.
+     *
+     * <p>
+     * The reference pushes {@code WcwtDrivePrioritySubScreen}, an AE2 priority page, over its
+     * terminal; this is the 1.7.10 equivalent, {@link GuiWcwtDrivePriority}. The hand-over keeps the
+     * terminal's window on the server: {@code onGuiClosed} would otherwise drop every monitor
+     * listener, exactly the case the settings page documents.
+     */
+    void openDrivePriority(final DrivePriorityHost host) {
+        this.handedOver = true;
+        this.mc.displayGuiScreen(new GuiWcwtDrivePriority(this, host));
+    }
+
+    public boolean drivePanelCovers(final int x, final int y, final int w, final int h) {
+        return this.drivePanel != null && this.drivePanel.covers(x, y, w, h);
+    }
+
+    void closeDrivePanel() {
+        this.drivePaintButton = -1;
+        this.drivePanel = null;
+    }
+
+    /**
      * 1.21 AE2WTLib's magnet switch, which hangs under the gear and opens the filter page - see
      * {@link GuiWcwtMagnet}. Hidden while the terminal has no magnet card, exactly as
      * {@code WCTScreen.setMagnetModeText} hides it for {@code NO_CARD}.
@@ -600,6 +694,52 @@ public class GuiWcwt extends GuiPatternTerm implements IInterfaceTerminalPostUpd
      * that gap, so the next report can point at a stage instead of a guess.
      */
     private long openStampNs;
+    private long firstInitNs;
+    private long drawStartNs;
+    private long foregroundNs;
+
+    /** Main menu only: use Minecraft's reloadable texture cache, never construct a dummy container. */
+    public static void warmClientResources() {
+        final long start = System.nanoTime();
+        final Class<?>[] widgets = { GuiWcwtButton.class, GuiWcwtCraftButton.class, GuiWcwtIconButton.class,
+            GuiWcwtMergeButton.class, GuiWcwtMultiplierButton.class, GuiWcwtTypeButton.class, GuiWcwtModeTab.class,
+            GuiWcwtRadio.class, GuiWcwtExpandButton.class, GuiWcwtSettingsButton.class, GuiWcwtDriveButton.class,
+            GuiWcwtMagnetButton.class, PatternManagementPanel.class, WcwtButtonStyle.class, SlotHighlight.class };
+        for (Class<?> widget : widgets) {
+            try {
+                Class.forName(widget.getName(), true, widget.getClassLoader());
+            } catch (ClassNotFoundException e) {
+                LOG.warn("[WCWT] cannot preload {}", widget.getName());
+            }
+        }
+        final long loaded = System.nanoTime();
+        final net.minecraft.client.renderer.texture.TextureManager manager = net.minecraft.client.Minecraft
+            .getMinecraft()
+            .getTextureManager();
+        final int previous = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
+        try {
+            for (ResourceLocation location : new ResourceLocation[] { BACKGROUND, PATTERN_MODES, SCROLLER,
+                SCROLLER_TERMINAL, SCROLLER_TERMINAL_OFF, TOOLBAR_PANEL, STATES_121, UPGRADE_PANEL_TEX,
+                UPGRADE_SLOT_TEX, SINGULARITY_SLOT_TEX }) {
+                manager.bindTexture(location);
+            }
+            for (ResourceLocation location : ARMOR_SLOT_ICONS) {
+                manager.bindTexture(location);
+            }
+            for (String name : new String[] { "wcwt_states", "wcwt_widgets", "wcwt_management", "ae2_toolbar_states",
+                "checkbox", "settings_gear", "pin_normal", "wtlib_icons", "wcwt_states_121", "nicons", "states120",
+                "states_modern" }) {
+                manager.bindTexture(new ResourceLocation("gtnhthing", "textures/guis/" + name + ".png"));
+            }
+        } finally {
+            GL11.glBindTexture(GL11.GL_TEXTURE_2D, previous);
+        }
+        LOG.info(
+            "[WCWT] menu warmup: widgets {} ms, textures {} ms",
+            millis(loaded - start),
+            millis(System.nanoTime() - loaded));
+    }
+
     private boolean openFirstFrameLogged;
     private boolean openRepoLogged;
     /**
@@ -609,6 +749,8 @@ public class GuiWcwt extends GuiPatternTerm implements IInterfaceTerminalPostUpd
     private int probeKey = Integer.MIN_VALUE;
     private boolean probeSetActive;
     private static Field repoField;
+    /** {@code ItemRepo.list}: the unfiltered stacks, including craftable-only keys the view hides. */
+    private static Field repoListField;
     /** Identifies one opening of the screen, so a second initGui is obvious in the log. */
     private static int openSequence;
     private int openId;
@@ -645,8 +787,11 @@ public class GuiWcwt extends GuiPatternTerm implements IInterfaceTerminalPostUpd
     private static final int SMALL_ROWS = 5;
     private static final int MIN_ROWS = 1;
     private static final int MAX_ROWS = 24;
-    /** Vertical margin kept free, mirroring 1.21's {@code terminalMargin} (default 6). */
-    private static final int TERMINAL_MARGIN = 6;
+
+    /** Vertical margin kept free; 1.21's {@code terminalMargin}, from GTNH Thing's config. */
+    private static int terminalMargin() {
+        return com.gtnhthing.config.GTNHThingConfig.terminalMargin();
+    }
 
     /** Rows this screen actually uses; decided in {@link #calculateRowsCount()}. */
     private int wcwtRows = TALL_ROWS;
@@ -662,7 +807,7 @@ public class GuiWcwt extends GuiPatternTerm implements IInterfaceTerminalPostUpd
      */
     private int layoutYSize = -1;
 
-    public GuiWcwt(InventoryPlayer ip, ITerminalHost host) {
+    public GuiWcwt(final InventoryPlayer ip, final ITerminalHost host) {
         super(ip, host, new ContainerWcwt(ip, host));
 
         setReservedSpace(RESERVED);
@@ -696,7 +841,7 @@ public class GuiWcwt extends GuiPatternTerm implements IInterfaceTerminalPostUpd
         setPrivateInt("perRow", LIST_COLUMNS);
         setPrivateInt("standardSize", WIDTH - (LIST_COLUMNS - 9) * 18);
 
-        final int fit = (this.height - TERMINAL_MARGIN - CHROME_H) / 18;
+        final int fit = (this.height - 2 * terminalMargin() - CHROME_H) / 18;
         // AE2 halves its own list in the "short" style ({@code getMaxRows} returns
         // {@code MEMonitorableSmallSize}, 6). WCWT follows the same rule with its own rows: the
         // short style drops from six rows to five, every other style keeps six.
@@ -771,11 +916,21 @@ public class GuiWcwt extends GuiPatternTerm implements IInterfaceTerminalPostUpd
         com.gtnhthing.integration.NeiIntegration.registerProcessing();
     }
 
+    // The same screen can be initialized twice on open and again on resize. NEI's handlers
+    // are global; keep the late-registration check for each new terminal, not each layout pass.
+    private boolean checkedProcessingOverlays;
+
     @Override
     public void initGui() {
         // AE2 rebuilds its virtual slots inside super.initGui(), so drop the previous batch first.
+        if (this.firstInitNs == 0L || this.openFirstFrameLogged) {
+            this.firstInitNs = System.nanoTime();
+        }
         this.trackedVirtualSlots.clear();
-        refreshProcessingOverlays();
+        if (!this.checkedProcessingOverlays) {
+            refreshProcessingOverlays();
+            this.checkedProcessingOverlays = true;
+        }
         final long probeStart = System.nanoTime();
         this.openStampNs = probeStart;
         this.openFirstFrameLogged = false;
@@ -787,6 +942,19 @@ public class GuiWcwt extends GuiPatternTerm implements IInterfaceTerminalPostUpd
         this.probeStateLines = 0;
         super.initGui();
         final long probeSuper = System.nanoTime();
+        if (DEBUG_LAYOUT && this.inventorySlots instanceof ContainerWcwt debugContainer) {
+            final StringBuilder slots = new StringBuilder();
+            for (final appeng.container.slot.SlotRestrictedInput upgrade : debugContainer.getUpgradeSlots()) {
+                final net.minecraft.item.ItemStack stack = upgrade.getStack();
+                slots.append(
+                    stack == null ? "-"
+                        : String.valueOf(net.minecraft.item.Item.itemRegistry.getNameForObject(stack.getItem())) + " x"
+                            + stack.stackSize)
+                    .append(' ');
+            }
+            org.apache.logging.log4j.LogManager.getLogger("GTNHThing/WCWT")
+                .info("[WCWT] upgrade slots: [{}] card={}", slots, debugContainer.hasQuantumBridgeCard());
+        }
 
         // AE2 sized the window while xSize was still its 195 default, so re-center and carry the
         // buttons along by the same delta.
@@ -858,6 +1026,9 @@ public class GuiWcwt extends GuiPatternTerm implements IInterfaceTerminalPostUpd
                 millis(probeEnd - probeSuper),
                 this.inventorySlots == null ? -1 : this.inventorySlots.inventorySlots.size(),
                 this.wcwtRows);
+        }
+        if (!DEBUG_LAYOUT) {
+            return;
         }
         probeButtons();
         // TEMP probe: prove the player-slot branch of repositionSlot actually runs and what it
@@ -1443,7 +1614,9 @@ public class GuiWcwt extends GuiPatternTerm implements IInterfaceTerminalPostUpd
             this.mergeButton.yPosition = rowY;
         }
         refreshPatternIconState();
-        logPatternRow(bgX, rowY, crafting);
+        if (DEBUG_LAYOUT) {
+            logPatternRow(bgX, rowY, crafting);
+        }
 
         // Encode is a full-size button in 1.21 too, so it keeps a plate; it sits under the blank
         // pattern slot, 176px above the window's bottom.
@@ -1694,11 +1867,11 @@ public class GuiWcwt extends GuiPatternTerm implements IInterfaceTerminalPostUpd
      * controls, and half of it sat off the frame.
      *
      * <p>
-     * They are moved outside the frame instead, stacked to the right of the crafting mode tab:
-     * {@code x = MODE_TAB_X + SIZE + 2} starts one pixel past the window's dark outline (fill ends
-     * at 352, highlight 353, outline 354), and the first one lines up with the crafting tab's top
-     * edge. The second follows at the mod's own pitch of twenty pixels, so the pair sits beside the
-     * two mode tabs without covering anything inside the window.
+     * They are moved outside the frame instead, into the upgrade panel's slot column
+     * ({@link #UPGRADE_SLOT_X}), which is where the drive button already sits: one vertical line
+     * outside the right border. The drive card's button owns that column's top slot; the third party
+     * pair follows one cell below at the mod's own pitch of twenty pixels, and takes the top slot
+     * when there is no drive card. Nothing in the column covers anything inside the window.
      *
      * <p>
      * The buttons keep their own artwork. neoecoae's pair are AE2 {@code GuiImgButton}s, so they
@@ -1708,13 +1881,21 @@ public class GuiWcwt extends GuiPatternTerm implements IInterfaceTerminalPostUpd
      */
     private void fitForeignButtons() {
         this.foreignCells.clear();
-        // Right of the crafting tab, past the frame: 331 + 22 = 353 is the highlight column, 354 the
-        // outline, so 355 is the first pixel outside the window.
-        final int baseX = MODE_TAB_X + GuiWcwtModeTab.SIZE + 2;
-        final int baseY = anchorY(MODE_TAB_BOTTOMS[0]);
-        int cell = 0;
+        // The reference's own column: every extended_functions_N slot sits at left 358, which is
+        // where the drive button is now, so the whole outside strip shares that line.
+        final int baseX = 358;
+        // The drive button's own top (panel height + 3) plus the reference's 21px slot pitch, so
+        // the pair below it starts one cell under the drive button - and takes that cell when the
+        // drive card is absent.
+        final int baseY = upgradePanelHeight() + 8;
+        // The drive card's own button owns the top slot of this column, so a third-party pair
+        // starts one cell lower; without a drive card it keeps the top slot as before.
+        int cell = this.driveButton.visible ? 1 : 0;
         for (Object o : this.buttonList) {
-            if (!(o instanceof GuiButton button) || button == this.modeCraftTab || button == this.modeProcessTab) {
+            if (!(o instanceof GuiButton button) || button == this.modeCraftTab || button == this.modeProcessTab
+            // Its position is the column's definition, so it must not be treated as a
+            // third-party button that overflows - that pass would shove it a cell down.
+                || button == this.driveButton) {
                 continue;
             }
             // xPosition is a screen coordinate while WIDTH is the window's own width, so the
@@ -1734,7 +1915,7 @@ public class GuiWcwt extends GuiPatternTerm implements IInterfaceTerminalPostUpd
 
     /** One dump per screen: where every button landed, so a bad cell shows up in the log. */
     private void probeForeignLayout() {
-        if (this.foreignLayoutProbed) {
+        if (!DEBUG_LAYOUT || this.foreignLayoutProbed) {
             return;
         }
         this.foreignLayoutProbed = true;
@@ -2082,6 +2263,43 @@ public class GuiWcwt extends GuiPatternTerm implements IInterfaceTerminalPostUpd
      */
     @Override
     public void handleMouseInput() {
+        // The drive panel takes the wheel while the pointer is over it, the way the reference's panel
+        // scrolls its own card list instead of the terminal's item list. Clicks are left to the
+        // ordinary path below: GuiScreen.handleMouseInput dispatches them once, through
+        // mouseClicked, which offers them to the panel first. Calling the panel from here as well
+        // delivered every press twice - take the cell out, then put it straight back - so the icon
+        // never left the card.
+        if (this.drivePanel != null) {
+            final int panelMouseX = Mouse.getEventX() * this.width / this.mc.displayWidth;
+            final int panelMouseY = this.height - Mouse.getEventY() * this.height / this.mc.displayHeight - 1;
+            final int button = Mouse.getEventButton();
+            if (button >= 0) this.drivePaintButton = -1;
+            // The drawer is painted outside GuiContainer. Route an already-held NEI ghost before
+            // either the underlying NEI search field or the empty-hand clear action can consume it.
+            if ((button == 0 || button == 1) && Mouse.getEventButtonState()
+                && this.drivePanel.isOverPanel(panelMouseX, panelMouseY)
+                && this.mc.thePlayer.inventory.getItemStack() == null
+                && cpw.mods.fml.common.Loader.isModLoaded("NotEnoughItems")) {
+                final codechicken.nei.PanelWidget<?> cursor = driveCursor();
+                if (cursor != null && handleDragNDrop(this, panelMouseX, panelMouseY, cursor.draggedStack, button)) {
+                    LOG.info("[WCWT] drive NEI click accepted at {},{}", panelMouseX, panelMouseY);
+                    return;
+                }
+            }
+            if (button == -1 && this.drivePaintButton >= 0 && Mouse.isButtonDown(this.drivePaintButton)) {
+                final codechicken.nei.PanelWidget<?> cursor = driveCursor();
+                if (cursor == null) this.drivePaintButton = -1;
+                else if (this.drivePanel.isOverPanel(panelMouseX, panelMouseY) && Mouse.getEventDWheel() == 0) {
+                    this.drivePanel.dropGhost(panelMouseX, panelMouseY, cursor.draggedStack);
+                    return;
+                }
+            }
+            final int driveWheel = Mouse.getEventDWheel();
+            if (driveWheel != 0 && this.drivePanel.isOverPanel(panelMouseX, panelMouseY)) {
+                this.drivePanel.handleMouseWheel(driveWheel);
+                return;
+            }
+        }
         final int wheel = Mouse.getEventDWheel();
         if (wheel != 0) {
             final int x = Mouse.getEventX() * this.width / this.mc.displayWidth - this.guiLeft;
@@ -2113,7 +2331,11 @@ public class GuiWcwt extends GuiPatternTerm implements IInterfaceTerminalPostUpd
             // The management panel lives below the encoding frame, so it is tested next; its rows are
             // drawn by the panel, not by a scrollbar widget, and it must keep working in crafting mode.
             final int pageTop = this.patternPanel.pageTopFor(anchorY(MANAGEMENT_PAGE_BOTTOM));
-            if (x >= MANAGEMENT_PAGE_LEFT && x < MANAGEMENT_PAGE_LEFT + MANAGEMENT_PAGE_WIDTH
+            // The groove column holds the manage_scrollbar and is part of the page's painted width
+            // (see drawManagementMask), so 1.21's panel owns the wheel there too. Stopping at the
+            // 160px page left the bar itself and the space beside it dead - the wheel fell through
+            // to the terminal, which does not scroll while the panel covers it.
+            if (x >= MANAGEMENT_PAGE_LEFT && x < MANAGEMENT_PAGE_LEFT + MANAGEMENT_PAGE_WIDTH + MANAGEMENT_GROOVE_W
                 && y >= pageTop
                 && y < pageTop + this.patternPanel.height()) {
                 this.patternPanel.mouseWheel(wheel > 0 ? -1 : 1);
@@ -2183,10 +2405,25 @@ public class GuiWcwt extends GuiPatternTerm implements IInterfaceTerminalPostUpd
      */
     @Override
     protected String getGuiDisplayName(final String in) {
-        // The title stays. 1.21 hides it only because its own font metrics put the three switches at
-        // left 79; here the name is drawn at x 8 and the last glyph ends right at that column, so the
-        // header carries both.
-        return super.getGuiDisplayName(net.minecraft.util.StatCollector.translateToLocal("item.wcwt.name"));
+        // 标题由 drawTerminalTitle() 以横向压缩后绘制：1.7.10 的中文字体每个字约 12px 宽，
+        // 八个字画到 (8, 6) 会伸到 left 79 的显示开关上，9.0 的窄字宽才不会重叠。
+        return "";
+    }
+
+    /** 把标题压缩到显示开关（left 79）左侧：只压横向字形/字距，纵向高度不变。 */
+    private void drawTerminalTitle() {
+        final String title = super.getGuiDisplayName(
+            net.minecraft.util.StatCollector.translateToLocal("item.wcwt.name"));
+        final int x = 8;
+        final int y = 6;
+        final int maxWidth = 79 - 2 - x;
+        final int textWidth = this.fontRendererObj.getStringWidth(title);
+        final float scale = textWidth > maxWidth ? (float) maxWidth / (float) textWidth : 1.0F;
+        GL11.glPushMatrix();
+        GL11.glTranslatef(x, y, 0.0F);
+        GL11.glScalef(scale, 1.0F, 1.0F);
+        this.fontRendererObj.drawString(title, 0, 0, appeng.core.localization.ColorUtils.guiTextColorGray.getColor());
+        GL11.glPopMatrix();
     }
 
     /**
@@ -2356,14 +2593,16 @@ public class GuiWcwt extends GuiPatternTerm implements IInterfaceTerminalPostUpd
             button.visible = true;
             this.buttonList.add(button);
             this.toolbarButtons.add(button);
-            LOG.info(
-                "[WCWT] toolbar {} {} setting={} value={} sprite={}",
-                i,
-                source.getClass()
-                    .getSimpleName(),
-                source.getSetting(),
-                source.getCurrentValue(),
-                GuiWcwtButton.describeSprite(source));
+            if (DEBUG_LAYOUT) {
+                LOG.info(
+                    "[WCWT] toolbar {} {} setting={} value={} sprite={}",
+                    i,
+                    source.getClass()
+                        .getSimpleName(),
+                    source.getSetting(),
+                    source.getCurrentValue(),
+                    GuiWcwtButton.describeSprite(source));
+            }
         }
 
         // WCWT's own switch rides under the last 1.21 plate, in the same column and at the same
@@ -2385,6 +2624,21 @@ public class GuiWcwt extends GuiPatternTerm implements IInterfaceTerminalPostUpd
         this.settingsButton.enabled = true;
         if (!this.buttonList.contains(this.settingsButton)) {
             this.buttonList.add(this.settingsButton);
+        }
+
+        // 1.21 WCWT's extended-UI drive button rides outside the right edge, in the column the mod
+        // keeps for those buttons - its 20x17 face and 28x27 plate come straight from
+        // wcwt_states.png (see GuiWcwtDriveButton). left = 358 is the reference's own layout value
+        // (extended_functions_0..7). The plate is drawn four pixels above its y, so panelHeight + 3
+        // puts the plate's top one pixel over the panel's last row: that last row is the band that
+        // otherwise reads as a shadow strip between the slots and the button, while the panel's
+        // closing white line one row above stays visible.
+        this.driveButton.xPosition = this.guiLeft + 358;
+        this.driveButton.yPosition = this.guiTop + upgradePanelHeight();
+        this.driveButton.visible = this.inventorySlots instanceof ContainerWcwt container && container.hasDriveCard();
+        this.driveButton.enabled = true;
+        if (!this.buttonList.contains(this.driveButton)) {
+            this.buttonList.add(this.driveButton);
         }
 
         // The magnet switch does not ride in the column: 1.21 draws this one as a small header
@@ -2519,7 +2773,8 @@ public class GuiWcwt extends GuiPatternTerm implements IInterfaceTerminalPostUpd
         }
         final GuiWcwtButton first = this.toolbarButtons.get(0);
         // One extra cell each for the enlargement switch and the gear, which hang below the last
-        // 1.21 plate. The magnet switch left the column for the batch caption's row.
+        // 1.21 plate. The magnet switch left the column for the batch caption's row, and the drive
+        // card's button left it for the terminal's right edge.
         final int n = this.toolbarButtons.size() + (this.expandButton.visible ? 1 : 0)
             + (this.settingsButton.visible ? 1 : 0);
 
@@ -2558,6 +2813,18 @@ public class GuiWcwt extends GuiPatternTerm implements IInterfaceTerminalPostUpd
      */
     @Override
     protected void actionPerformed(final GuiButton button) {
+        if (button == this.driveButton) {
+            // The drive button toggles the panel, alongside the back button, ESC and the inventory key.
+            if (this.drivePanel != null) {
+                this.drivePanel.close();
+                return;
+            }
+            // Opening the panel is a page switch in the reference as well: the terminal stays the
+            // same screen and keeps every one of its own controls.
+            this.drivePanel = new GuiWcwtDrive(this);
+            this.drivePanel.open();
+            return;
+        }
         if (button instanceof GuiWcwtTypeButton typeButton) {
             this.applyTypePreset(typeButton.kind());
             return;
@@ -2785,29 +3052,15 @@ public class GuiWcwt extends GuiPatternTerm implements IInterfaceTerminalPostUpd
     }
 
     /**
-     * {@code ScrollingUpgradesPanel.singularitySlotHidden}: the row is only dropped while the slot is
-     * empty <em>and</em> no quantum bridge card is installed. A singularity already in the terminal
-     * keeps its row even after the card is pulled, so it can never be stranded out of reach.
+     * 1.21 AE2WTLib's rule: the row exists only while a quantum bridge card is on the terminal. A
+     * singularity left behind when the card is pulled is handed back by {@code ContainerWcwt}, so
+     * dropping the row cannot strand it.
      */
     private boolean singularityShown() {
         if (!(this.inventorySlots instanceof ContainerWcwt container)) {
             return false;
         }
-        final appeng.container.slot.SlotRestrictedInput slot = container.getSingularitySlot();
-        if (slot == null) {
-            return false;
-        }
-        if (slot.getHasStack()) {
-            return true;
-        }
-        for (final appeng.container.slot.SlotRestrictedInput upgrade : container.getUpgradeSlots()) {
-            final net.minecraft.item.ItemStack card = upgrade.getStack();
-            if (card != null && card.getItem() instanceof com.gtnhthing.item.ItemWcwtCard own
-                && own.kind() == com.gtnhthing.item.ItemWcwtCard.Kind.QUANTUM) {
-                return true;
-            }
-        }
-        return false;
+        return container.getSingularitySlot() != null && container.hasQuantumBridgeCard();
     }
 
     /** Places the column: the singularity row (when shown) then the 20 cards, scrolled. */
@@ -3046,15 +3299,40 @@ public class GuiWcwt extends GuiPatternTerm implements IInterfaceTerminalPostUpd
      */
     @Override
     public void drawScreen(final int mouseX, final int mouseY, final float partialTicks) {
+        if (!this.openFirstFrameLogged) {
+            this.drawStartNs = System.nanoTime();
+        }
         super.drawScreen(mouseX, mouseY, partialTicks);
         final ItemStack hovered = this.patternPanel.hoveredPattern(mouseX - this.guiLeft, mouseY - this.guiTop);
         if (hovered != null) {
             this.renderToolTip(hovered, mouseX, mouseY);
         }
+        // The drive panel is the last layer of this screen, exactly like the reference's DrivePanel
+        // being drawn after the terminal's own content.
+        if (this.drivePanel != null) {
+            this.drivePanel.render(mouseX, mouseY);
+            // The drive renders after NEI. Restore just the covered native cursor, including its count.
+            if (cpw.mods.fml.common.Loader.isModLoaded("NotEnoughItems")
+                && this.drivePanel.covers(mouseX - 8, mouseY - 8, 16, 16)) {
+                final codechicken.nei.PanelWidget<?> cursor = driveCursor();
+                if (cursor != null) {
+                    GL11.glPushMatrix();
+                    try {
+                        GL11.glTranslatef(0, 0, 200);
+                        cursor.postDraw(mouseX, mouseY);
+                    } finally {
+                        GL11.glPopMatrix();
+                    }
+                }
+            }
+        }
     }
 
     @Override
     public void drawFG(int offsetX, int offsetY, int mouseX, int mouseY) {
+        if (!this.openFirstFrameLogged) {
+            this.foregroundNs = System.nanoTime();
+        }
         pinEncoderResultSlot();
         // The encoding icons follow live settings, so their state is resolved every frame.
         refreshPatternIconState();
@@ -3065,6 +3343,7 @@ public class GuiWcwt extends GuiPatternTerm implements IInterfaceTerminalPostUpd
                 .setTop(SCROLLBAR_Y);
         }
         super.drawFG(offsetX, offsetY, mouseX, mouseY);
+        drawTerminalTitle();
         // AE2 painted its nine marked cells inside super.drawFG; the empty cells that make that row
         // reach the window's right edge are painted right after it, with the same AE2 routine.
         if (this.pinRowFillers.length > 0) {
@@ -3139,7 +3418,114 @@ public class GuiWcwt extends GuiPatternTerm implements IInterfaceTerminalPostUpd
             SlotHighlight.draw(cell.x, cell.y);
             probeCell("P2 after highlight", cell, windowMouseX, windowMouseY);
         }
+        if (!this.openFirstFrameLogged && this.drawStartNs >= this.firstInitNs) {
+            final long now = System.nanoTime();
+            LOG.info(
+                "[WCWT] first draw: init+wait {} ms, background+slots {} ms, foreground {} ms, total {} ms",
+                millis(this.drawStartNs - this.firstInitNs),
+                millis(this.foregroundNs - this.drawStartNs),
+                millis(now - this.foregroundNs),
+                millis(now - this.firstInitNs));
+        }
         probeOpenPath();
+    }
+
+    /**
+     * AE2 1.21's craftable marker for pattern inputs, from
+     * {@code PatternEncodingTermScreen.renderSlot}: once the slot itself is drawn, an input whose key
+     * the network can craft gets a "+" in its cell. Here the slot pass has already run -
+     * {@code AEBaseGui.drawGuiContainerForegroundLayer} paints the virtual slots and then calls this
+     * hook - so the marker lands on top of the item while the hovered slot's tooltip still paints
+     * over it, which is the same order 1.21 gets from overriding {@code renderSlot}.
+     */
+    @Override
+    protected void drawVirtualSlotTooltips(final int mouseX, final int mouseY) {
+        drawCraftableIndicators();
+        super.drawVirtualSlotTooltips(mouseX, mouseY);
+    }
+
+    /**
+     * 1.21 checks {@code repo.isCraftable(key)} for every crafting-grid / processing-input slot. The
+     * repo's <em>view</em> is filtered - a "stored" view hides the craftable-only entries - so the
+     * lookup reads the repo's unfiltered list, which is the data that view is built from.
+     */
+    private void drawCraftableIndicators() {
+        if (this.craftingSlots == null) {
+            return;
+        }
+        final ItemRepo repo = itemRepo();
+        final appeng.api.storage.data.IItemList<appeng.api.storage.data.IAEStack<?>> known = repo == null ? null
+            : repoContents(repo);
+        if (known == null) {
+            return;
+        }
+        for (final appeng.client.gui.slots.VirtualMEPatternSlot slot : this.craftingSlots) {
+            if (slot == null || slot.isHidden()) {
+                continue;
+            }
+            final appeng.api.storage.data.IAEStack<?> key = slot.getAEStack();
+            if (key == null) {
+                continue;
+            }
+            if (com.gtnhthing.integration.NeiIntegration.isCraftableInput(known, key)) {
+                drawCraftablePlus(slot.getX(), slot.getY());
+            }
+        }
+    }
+
+    /** {@code ItemRepo.list}, reached the same way as {@link #itemRepo()} - the field is private. */
+    private static appeng.api.storage.data.IItemList<appeng.api.storage.data.IAEStack<?>> repoContents(
+        final ItemRepo repo) {
+        if (repoListField == null) {
+            try {
+                final Field field = ItemRepo.class.getDeclaredField("list");
+                field.setAccessible(true);
+                repoListField = field;
+            } catch (NoSuchFieldException e) {
+                return null;
+            }
+        }
+        try {
+            if (repoListField.get(repo) instanceof appeng.api.storage.data.IItemList<?>items) {
+                @SuppressWarnings("unchecked")
+                final appeng.api.storage.data.IItemList<appeng.api.storage.data.IAEStack<?>> typed = (appeng.api.storage.data.IItemList<appeng.api.storage.data.IAEStack<?>>) items;
+                return typed;
+            }
+        } catch (IllegalAccessException e) {
+            return null;
+        }
+        return null;
+    }
+
+    /**
+     * 1.21's {@code StackSizeRenderer.renderSizeLabel} (AE2 19.2.x), copied: the label is right
+     * aligned to {@code x + 18} and bottom aligned to {@code y + 11} of the 0.666-scaled pose, the
+     * {@code #413f54} shadow goes one pixel down-right of the white glyph, and both are drawn at
+     * z + 200. The glyph is the font's own "+" - no sprite is involved.
+     *
+     * <p>
+     * 1.21 passes {@code (s.x - 11, s.y - 11)} and that anchor is kept unchanged here, so the
+     * marker sits in the cell's top-left corner exactly where the reference draws it.
+     */
+    private void drawCraftablePlus(final int slotX, final int slotY) {
+        final float scale = 0.666F;
+        final float inverseScale = 1.0F / scale;
+        final int offset = -1;
+        final int width = this.fontRendererObj.getStringWidth("+");
+        final float xPos = slotX - 11.0F;
+        final float yPos = slotY - 11.0F;
+        final int x = (int) ((xPos + offset + 16.0F + 2.0F - width * scale) * inverseScale);
+        final int y = (int) ((yPos + offset + 16.0F - 5.0F * scale) * inverseScale);
+        GL11.glPushMatrix();
+        GL11.glPushAttrib(GL11.GL_ENABLE_BIT);
+        GL11.glTranslatef(0.0F, 0.0F, 200.0F);
+        GL11.glScalef(scale, scale, 1.0F);
+        GL11.glDisable(GL11.GL_LIGHTING);
+        GL11.glDisable(GL11.GL_DEPTH_TEST);
+        this.fontRendererObj.drawString("+", x + 1, y + 1, 0x413F54, false);
+        this.fontRendererObj.drawString("+", x, y, 0xFFFFFF, false);
+        GL11.glPopAttrib();
+        GL11.glPopMatrix();
     }
 
     /**
@@ -3838,6 +4224,10 @@ public class GuiWcwt extends GuiPatternTerm implements IInterfaceTerminalPostUpd
         this.patternPanel.tick();
         this.tickSearchCaret();
         this.syncMagnetCard();
+        this.syncDriveCard();
+        if (this.drivePanel != null) {
+            this.drivePanel.tick();
+        }
     }
 
     /**
@@ -3862,6 +4252,18 @@ public class GuiWcwt extends GuiPatternTerm implements IInterfaceTerminalPostUpd
         }
         this.magnetButton.visible = present;
         LOG.info("[WCWT] magnet card present={} -> magnet button visible={}", present, present);
+    }
+
+    /**
+     * Keeps the drive card's button in step with the upgrade column, at tick rate exactly like
+     * {@link #syncMagnetCard} - sliding the drive card in and out must not need a reopen.
+     */
+    private void syncDriveCard() {
+        final boolean present = this.inventorySlots instanceof ContainerWcwt container && container.hasDriveCard();
+        if (this.driveButton.visible == present) {
+            return;
+        }
+        this.driveButton.visible = present;
     }
 
     /**
@@ -3925,6 +4327,9 @@ public class GuiWcwt extends GuiPatternTerm implements IInterfaceTerminalPostUpd
 
     @Override
     protected void keyTyped(final char typedChar, final int keyCode) {
+        if (this.drivePanel != null && this.drivePanel.keyTyped(typedChar, keyCode)) {
+            return;
+        }
         if (this.patternPanel.keyTyped(typedChar, keyCode)) {
             return;
         }
@@ -4035,6 +4440,39 @@ public class GuiWcwt extends GuiPatternTerm implements IInterfaceTerminalPostUpd
 
     @Override
     protected void mouseClicked(final int xCoord, final int yCoord, final int button) {
+        this.drivePressOutside = false;
+        // The panel is painted on top of this window, so it also gets the click first.
+        if (this.drivePanel != null && this.drivePanel.mouseClicked(xCoord, yCoord, button)) {
+            this.drivePressOutside = true;
+            return;
+        }
+        // The left bar hangs outside the window too, so the inert-outside rule below would swallow
+        // its clicks. The drive button stays live while the panel is open: it is one of the panel's
+        // own close switches, and it is the only way to reach it from outside the window.
+        if (this.drivePanel != null && this.driveButton != null
+            && xCoord >= this.driveButton.xPosition
+            && xCoord < this.driveButton.xPosition + this.driveButton.width
+            && yCoord >= this.driveButton.yPosition
+            && yCoord < this.driveButton.yPosition + this.driveButton.height) {
+            this.drivePanel.close();
+            return;
+        }
+        // The drive panel hangs outside the window, so its neighbourhood is outside the container
+        // too. Vanilla reads a click out there as slot -999, which throws the carried cell on the
+        // ground. Empty-hand presses over NEI must still reach GuiContainer's NEI hooks.
+        if (this.drivePanel != null && (xCoord < this.guiLeft || yCoord < this.guiTop
+            || xCoord >= this.guiLeft + this.xSize
+            || yCoord >= this.guiTop + this.ySize)) {
+            if (this.mc.thePlayer.inventory.getItemStack() == null
+                && cpw.mods.fml.common.Loader.isModLoaded("NotEnoughItems")
+                && codechicken.nei.LayoutManager.instance()
+                    .getWidgetUnderMouse(xCoord, yCoord) != null) {
+                super.mouseClicked(xCoord, yCoord, button);
+                return;
+            }
+            this.drivePressOutside = true;
+            return;
+        }
         // Grabbing the upgrade handle comes first: it hangs outside the window, so no slot can be
         // under it, and 1.21's bar also swallows the click that starts a drag.
         if (button == 0 && this.overUpgradeScrollbar(xCoord - this.guiLeft, yCoord - this.guiTop)) {
@@ -4156,6 +4594,9 @@ public class GuiWcwt extends GuiPatternTerm implements IInterfaceTerminalPostUpd
 
     @Override
     protected void mouseClickMove(final int x, final int y, final int button, final long time) {
+        if (this.drivePanel != null) {
+            this.drivePanel.mouseDragged(y);
+        }
         if (this.upgradeDragging) {
             this.setUpgradeScrollFromHandleTop(y - this.guiTop - UPGRADE_SCROLL_TOP - this.upgradeDragOffset);
         }
@@ -4189,6 +4630,13 @@ public class GuiWcwt extends GuiPatternTerm implements IInterfaceTerminalPostUpd
     @Override
     public boolean handleDragNDrop(final net.minecraft.client.gui.inventory.GuiContainer gui, final int mouseX,
         final int mouseY, final ItemStack draggedStack, final int button) {
+        if (this.drivePanel != null && this.drivePanel.covers(mouseX, mouseY, 1, 1)) {
+            if ((button == 0 || button == 1) && this.drivePanel.dropGhost(mouseX, mouseY, draggedStack)) {
+                this.drivePaintButton = button;
+                return true;
+            }
+            return false;
+        }
         if (super.handleDragNDrop(gui, mouseX, mouseY, draggedStack, button)) {
             return true;
         }
@@ -4232,6 +4680,17 @@ public class GuiWcwt extends GuiPatternTerm implements IInterfaceTerminalPostUpd
 
     @Override
     protected void mouseMovedOrUp(final int x, final int y, final int button) {
+        // A drag that started on the drawer's handle ends wherever the button is let go.
+        if (button >= 0 && this.drivePanel != null) {
+            this.drivePanel.mouseReleased();
+        }
+        // The other half of a press the drive panel took: GuiContainer reads a release outside the
+        // window as slot -999 and drops whatever the cursor holds. That is how a cell taken from the
+        // panel ended up on the ground, so the panel's own press is released here instead.
+        if (this.drivePressOutside) {
+            this.drivePressOutside = false;
+            return;
+        }
         if (button == 0) {
             this.upgradeDragging = false;
             this.cacheDragging = false;
@@ -4282,8 +4741,14 @@ public class GuiWcwt extends GuiPatternTerm implements IInterfaceTerminalPostUpd
     @Override
     public void onGuiClosed() {
         if (this.handedOver) {
+            // The display moved to a page that keeps this terminal's window - the drive panel stays
+            // up, and so does the server's idea of it.
             this.handedOver = false;
             return;
+        }
+        if (this.drivePanel != null) {
+            // Tells the server the panel is gone; the terminal itself closes as usual.
+            this.drivePanel.close();
         }
         super.onGuiClosed();
     }

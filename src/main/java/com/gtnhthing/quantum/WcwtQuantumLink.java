@@ -21,8 +21,8 @@ import appeng.tile.qnb.TileQuantumBridge;
  * AE2WTLib's guide states the rule this class implements: <em>put a quantum bridge card and a
  * quantum entangled singularity in the terminal, put the other singularity in a quantum bridge
  * connected to your network, and the terminal is quantum linked - it reaches that network from
- * anywhere, across dimensions, and recharges from it.</em> The card is already accepted by the
- * upgrade column; what was missing is the link itself.
+ * anywhere, across dimensions, and recharges from it.</em> The card comes from AE2FC in this pack,
+ * which installs it into the item rather than into an upgrade slot - see {@link #hasCard}.
  *
  * <p>
  * On 1.7.10 the lookup is cheaper than 1.21's block-entity index. A bridge registers its
@@ -62,11 +62,41 @@ public final class WcwtQuantumLink {
 
     /** {@code EntitySingularity} stamps both halves of a pair with the same long. */
     public static long frequency(final ItemStack singularity) {
-        if (singularity == null || !singularity.hasTagCompound()) {
+        if (singularity == null || singularity.stackSize <= 0
+            || !singularity.hasTagCompound()
+            || !AEApi.instance()
+                .definitions()
+                .materials()
+                .qESingularity()
+                .isSameAs(singularity)) {
             return 0;
         }
         return singularity.getTagCompound()
             .getLong(FREQUENCY_KEY);
+    }
+
+    /**
+     * The quantum bridge card, in either of the two forms this pack has.
+     *
+     * <p>
+     * AE2FC ships the card as an installed upgrade: crafting it together with a wireless terminal
+     * sets {@code infinityBoosterCard} on the item instead of leaving a card in an upgrade slot
+     * ({@code WirelessTerminalQuantumBridgeRecipe} / {@code ItemBaseWirelessTerminal}), so that flag
+     * is what a terminal built from AE2FC's base class actually carries. The terminal's own card
+     * item is still counted for terminals that use the upgrade column.
+     */
+    public static boolean hasCard(final ItemStack terminal) {
+        return hasCardItem(terminal);
+    }
+
+    /**
+     * The quantum bridge card on the terminal's upgrade column, ours or AE2FC's item. AE2FC's
+     * installed flag is not consulted anywhere: it is invisible and permanent, so gating anything
+     * on it either hides the slot forever or pins it on screen forever.
+     */
+    public static boolean hasCardItem(final ItemStack terminal) {
+        return ItemWcwt.countCards(terminal, ItemWcwtCard.Kind.QUANTUM) > 0
+            || ItemWcwt.hasUpgrade(terminal, com.glodblock.github.loader.ItemAndBlockHolder.QUANTUM_BRIDGE_CARD);
     }
 
     /**
@@ -75,17 +105,40 @@ public final class WcwtQuantumLink {
      * its network has no power. Returning null leaves the caller on the normal access-point path.
      */
     public static IGridNode findGrid(final ItemStack terminal) {
-        if (ItemWcwt.countCards(terminal, ItemWcwtCard.Kind.QUANTUM) <= 0) {
+        if (!(terminal != null && terminal.getItem() instanceof ItemWcwt item) || !hasCard(terminal)) {
             return null;
         }
-        final long frequency = frequency(singularity(terminal));
+        final String key = item.getEncryptionKey(terminal);
+        final IGridNode bound = wirelessNode(terminal);
+        if (!key.isEmpty() && bound == null) {
+            return null;
+        }
+        return resolve(frequency(singularity(terminal)), bound);
+    }
+
+    public static IGridNode wirelessNode(final ItemStack terminal) {
+        if (terminal == null || !(terminal.getItem() instanceof ItemWcwt item)
+            || item.getEncryptionKey(terminal)
+                .isEmpty()) {
+            return null;
+        }
+        try {
+            return com.glodblock.github.util.Util.getWirelessGrid(terminal);
+        } catch (NumberFormatException | ClassCastException invalidBinding) {
+            return null;
+        }
+    }
+
+    public static IGridNode resolve(final long frequency, final IGridNode bound) {
         if (frequency == 0) {
             return null;
         }
-        QuantumCluster cluster = cluster(frequency);
-        if (cluster == null) {
-            cluster = cluster(-frequency);
-        }
+        final IGridNode first = bridge(frequency, bound);
+        return first != null ? first : bridge(-frequency, bound);
+    }
+
+    private static IGridNode bridge(final long frequency, final IGridNode bound) {
+        final QuantumCluster cluster = cluster(frequency);
         if (cluster == null) {
             return null;
         }
@@ -93,7 +146,21 @@ public final class WcwtQuantumLink {
         if (center == null || !center.isFormed() || !center.isPowered()) {
             return null;
         }
-        return center.getGridNode(ForgeDirection.UNKNOWN);
+        final long actual = center.getQEFrequency();
+        if (center.isInvalid() || (actual != frequency && actual != -frequency)) {
+            return null;
+        }
+        final IGridNode node = center.getGridNode(ForgeDirection.UNKNOWN);
+        if (node == null || node.getGrid() == null || (bound != null && node.getGrid() != bound.getGrid())) {
+            return null;
+        }
+        // A singularity alone must not grant access to a secured AE2 grid.
+        if (bound == null) {
+            final appeng.api.networking.security.ISecurityGrid security = node.getGrid()
+                .getCache(appeng.api.networking.security.ISecurityGrid.class);
+            if (security == null || security.isAvailable()) return null;
+        }
+        return node;
     }
 
     private static QuantumCluster cluster(final long key) {

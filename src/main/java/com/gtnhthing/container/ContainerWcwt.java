@@ -1,6 +1,8 @@
 package com.gtnhthing.container;
 
 import java.lang.reflect.Field;
+import java.util.ArrayList;
+import java.util.List;
 
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.entity.player.EntityPlayerMP;
@@ -13,6 +15,7 @@ import net.minecraft.item.Item;
 import net.minecraft.item.ItemArmor;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.crafting.CraftingManager;
+import net.minecraft.nbt.NBTBase;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
 import net.minecraft.tileentity.TileEntity;
@@ -25,14 +28,15 @@ import com.glodblock.github.common.item.ItemFluidDrop;
 import com.glodblock.github.common.item.ItemFluidPacket;
 import com.glodblock.github.util.Util;
 import com.gtnhthing.integration.EcoIntegration;
-import com.gtnhthing.inventory.InventoryHandler;
+import com.gtnhthing.integration.WcwtCraftRequests;
 import com.gtnhthing.inventory.PatternProviderTracker;
 import com.gtnhthing.inventory.WcwtInventory;
-import com.gtnhthing.inventory.gui.GuiType;
+import com.gtnhthing.inventory.gui.WcwtPrimaryGui;
 import com.gtnhthing.proxy.CommonProxy;
 import com.gtnhthing.util.PatternMappingStore;
 import com.gtnhthing.util.RecipeFamilies;
 
+import appeng.api.AEApi;
 import appeng.api.implementations.ICraftingPatternItem;
 import appeng.api.implementations.tiles.IViewCellStorage;
 import appeng.api.networking.IGrid;
@@ -41,10 +45,15 @@ import appeng.api.networking.crafting.ICraftingCPU;
 import appeng.api.networking.crafting.ICraftingGrid;
 import appeng.api.networking.crafting.ICraftingPatternDetails;
 import appeng.api.networking.security.IActionHost;
+import appeng.api.storage.ICellHandler;
+import appeng.api.storage.ICellInventory;
+import appeng.api.storage.ICellInventoryHandler;
+import appeng.api.storage.IMEInventoryHandler;
 import appeng.api.storage.IMEMonitor;
 import appeng.api.storage.ITerminalHost;
 import appeng.api.storage.StorageName;
 import appeng.api.storage.data.IAEFluidStack;
+import appeng.api.storage.data.IAEItemStack;
 import appeng.api.storage.data.IAEStack;
 import appeng.container.ContainerNull;
 import appeng.container.ContainerOpenContext;
@@ -62,8 +71,10 @@ import appeng.helpers.InventoryAction;
 import appeng.items.misc.ItemEncodedPattern;
 import appeng.tile.inventory.AppEngInternalInventory;
 import appeng.tile.inventory.IAEStackInventory;
+import appeng.tile.storage.TileDrive;
 import appeng.util.Platform;
 import appeng.util.item.AEFluidStack;
+import appeng.util.item.AEItemStack;
 
 /**
  * WCWT container.
@@ -95,6 +106,41 @@ public class ContainerWcwt extends ContainerPatternTerm {
 
     /** The count changes at crafting-job timescales, so polling once a second is plenty. */
     private int jobPollTimer;
+
+    /**
+     * 1.21's drive panel state: the screen asks for it on open, the container then streams one
+     * {@code PacketDriveList} every ten ticks and nothing once the panel is closed.
+     */
+    private boolean drivePanelOpen;
+    private int drivePollTimer;
+
+    /**
+     * The client's own copy of the panel flag: the server learns it from {@code PANEL_OPEN}, and the
+     * screen also sets it on the client container so both halves agree on whether the panel is out.
+     */
+    public void setDrivePanelOpen(final boolean open) {
+        this.drivePanelOpen = open;
+    }
+
+    /**
+     * 1.21's workbench drawer state: the cell the player right-clicked ({@code hasSelection} /
+     * {@code selectedPos} / {@code selectedSlot} in {@code WcwtDriveSession}).
+     */
+    private boolean driveSelected;
+    private int driveSelX;
+    private int driveSelY;
+    private int driveSelZ;
+    private int driveSelSlot = -1;
+    /**
+     * Reference {@code copyKeep}: KEEP carries the last edited filter onto the next selected cell
+     * whose filter is empty. Off by default, like 1.21's copy-mode button at rest.
+     */
+    private boolean driveCopyKeep;
+    private final List<ItemStack> driveKeptConfig = new ArrayList<>();
+    /** Reference {@code FUZZY_ORDER}: the five modes 1.21's drawer cycles through. */
+    private static final appeng.api.config.FuzzyMode[] DRIVE_FUZZY_ORDER = { appeng.api.config.FuzzyMode.IGNORE_ALL,
+        appeng.api.config.FuzzyMode.PERCENT_99, appeng.api.config.FuzzyMode.PERCENT_75,
+        appeng.api.config.FuzzyMode.PERCENT_50, appeng.api.config.FuzzyMode.PERCENT_25 };
 
     /** 1.21 WCWT anchors: crafting grid at (79, bottom 214), result at (149, bottom 196). */
     private static final int CRAFTING_GRID_X = 79;
@@ -236,6 +282,14 @@ public class ContainerWcwt extends ContainerPatternTerm {
      * makes the upload land on the macerator instead of on whichever provider happened to be first.
      */
     private String uploadRecipeKey = "";
+    /**
+     * How many providers the last {@link #providerForSearch} search matched within the group it
+     * ranked. {@code != 1} means the search named nobody or several providers - WTCT calls that an
+     * ambiguous upload, and "匹配不唯一时存入缓存区" is the switch that parks those in the cache.
+     */
+    private int lastSearchMatches;
+    /** True when the upload that just ran could not name one provider; see {@link #stashEditSlotPatternToCache}. */
+    private boolean uploadAmbiguous;
 
     /**
      * Whether that key has a row in the mapping table, decided on the client - the table lives
@@ -695,11 +749,26 @@ public class ContainerWcwt extends ContainerPatternTerm {
             mergeProcessingInputs();
         }
         super.encode();
+        if (!Platform.isServer()) {
+            return;
+        }
+        // WTCT's "编码时把热锭编成冷却好的锭": the pattern the encoder just wrote, with every hot ingot
+        // replaced by the cooled one. Done before the upload, so what leaves the terminal is the
+        // cooled pattern - the provider never sees a hot ingot.
+        if (this.hotIngotToCold()) {
+            coolHotIngotsInEditSlot();
+        }
         // 1.21's encodeAndUpload: with the 自动上传 switch on, the pattern that just came out goes to
         // a provider in the same click. The target uses the same order 1.21 does - the selected row
         // when it has room, then the search word, then the first provider with a free slot.
-        if (this.autoUpload && Platform.isServer()) {
-            uploadPattern(this.uploadPreferred, this.uploadSearch);
+        if (this.autoUpload) {
+            final boolean uploaded = uploadPattern(this.uploadPreferred, this.uploadSearch);
+            // WTCT's "匹配不唯一时存入缓存区": the search named nobody or several providers, so the
+            // pattern is parked in the cache area instead of staying in the edit slot for the next
+            // encode to overwrite.
+            if (!uploaded && this.uploadAmbiguous && this.stashAmbiguousUpload()) {
+                stashEditSlotPatternToCache();
+            }
         }
     }
 
@@ -742,6 +811,128 @@ public class ContainerWcwt extends ContainerPatternTerm {
         }
     }
 
+    /**
+     * WTCT's "编码时把热锭编成冷却好的锭": rewrite the pattern that just finished encoding so every hot
+     * ingot reads as its cooled ingot.
+     *
+     * <p>
+     * The rewrite happens on the encoded tag, not on the encoding area: the player's grid and the
+     * NEI fill keep showing what they filled in, and only what the pattern <em>says</em> changes -
+     * which is the point, since an interface cannot tell a machine to use a hot ingot and wait for
+     * it to cool. Both lists are covered so processing and crafting patterns behave alike.
+     */
+    private void coolHotIngotsInEditSlot() {
+        if (this.patternSlotOut == null) {
+            return;
+        }
+        final ItemStack pattern = this.patternSlotOut.getStack();
+        if (pattern == null || !(pattern.getItem() instanceof ItemEncodedPattern) || !pattern.hasTagCompound()) {
+            return;
+        }
+        // Edit a copy and hand that back, for the same sync reason multiplyCachedPatterns does.
+        final ItemStack edited = pattern.copy();
+        if (!coolPatternEntries(edited.getTagCompound())) {
+            return;
+        }
+        this.patternSlotOut.putStack(edited);
+        this.detectAndSendChanges();
+    }
+
+    /** @return true when at least one entry was rewritten */
+    private static boolean coolPatternEntries(final NBTTagCompound tag) {
+        boolean changed = false;
+        for (final String key : new String[] { "in", "out" }) {
+            final NBTTagList list = tag.getTagList(key, NBT.TAG_COMPOUND);
+            if (list.tagCount() == 0) {
+                continue;
+            }
+            final NBTTagList rebuilt = new NBTTagList();
+            boolean listChanged = false;
+            for (int i = 0; i < list.tagCount(); i++) {
+                final NBTTagCompound entry = list.getCompoundTagAt(i);
+                final NBTTagCompound cooled = cooledEntry(entry);
+                listChanged |= cooled != entry;
+                rebuilt.appendTag(cooled);
+            }
+            if (listChanged) {
+                tag.setTag(key, rebuilt);
+                changed = true;
+            }
+        }
+        return changed;
+    }
+
+    /**
+     * One pattern entry with a hot ingot cooled.
+     *
+     * <p>
+     * The entry is read back the way every AE2 pattern reader reads it ({@code Platform.readStackNBT}
+     * with {@code convert} on, so AE2FC's fluid packets resolve), and rewritten in the generic form
+     * - which is what the encoder wrote in the first place.
+     *
+     * @return the replacement entry, or the entry itself when there was nothing to cool
+     */
+    private static NBTTagCompound cooledEntry(final NBTTagCompound entry) {
+        if (entry == null || entry.hasNoTags()) {
+            return entry;
+        }
+        final IAEStack<?> stack;
+        try {
+            stack = Platform.readStackNBT(entry, true);
+        } catch (final RuntimeException e) {
+            // An entry this build cannot decode is not this switch's business - leave it untouched
+            // rather than emptying a slot of somebody else's pattern.
+            return entry;
+        }
+        if (!(stack instanceof appeng.api.storage.data.IAEItemStack)) {
+            return entry;
+        }
+        final ItemStack raw = ((appeng.api.storage.data.IAEItemStack) stack).getItemStack();
+        final ItemStack cooled = com.gtnhthing.util.HotIngots.cooled(raw);
+        if (cooled == raw) {
+            return entry;
+        }
+        final appeng.api.storage.data.IAEItemStack replacement = appeng.util.item.AEItemStack.create(cooled);
+        if (replacement == null) {
+            return entry;
+        }
+        replacement.setStackSize(stack.getStackSize());
+        final NBTBase generic = replacement.toNBTGeneric();
+        return generic instanceof NBTTagCompound ? (NBTTagCompound) generic : entry;
+    }
+
+    /**
+     * WTCT's "匹配不唯一时存入缓存区": park the pattern that could not be routed in the cache area.
+     *
+     * <p>
+     * The edit slot is what the next encode overwrites, so leaving an unroutable pattern there means
+     * losing it the moment the player fills the grid again. The cache is where encoded patterns wait
+     * for a decision, which is exactly the state this pattern is in.
+     *
+     * @return true when the pattern moved
+     */
+    public boolean stashEditSlotPatternToCache() {
+        if (this.patternSlotOut == null) {
+            return false;
+        }
+        final ItemStack pattern = this.patternSlotOut.getStack();
+        if (pattern == null || !(pattern.getItem() instanceof ItemEncodedPattern)) {
+            return false;
+        }
+        for (final SlotRestrictedInput slot : this.patternCacheSlots) {
+            if (slot.getStack() != null) {
+                continue;
+            }
+            slot.putStack(pattern.copy());
+            this.patternSlotOut.putStack(null);
+            refillBlankPattern();
+            this.detectAndSendChanges();
+            LOG.info("[WCWT] pattern stashed in the cache area: the upload could not name one provider");
+            return true;
+        }
+        return false;
+    }
+
     // ---- pattern cache (1.21's WCWT_PATTERN_CACHE) -----------------------
     /** The 36 cache slots, in inventory order; the screen shows nine of them per row. */
     public java.util.List<SlotRestrictedInput> getPatternCacheSlots() {
@@ -756,6 +947,553 @@ public class ContainerWcwt extends ContainerPatternTerm {
     /** 1.21's standalone singularity slot, drawn above the cards. */
     public SlotRestrictedInput getSingularitySlot() {
         return this.singularitySlot;
+    }
+
+    /**
+     * The terminal stack this window is open on, or {@code null} when the host is not a wireless
+     * terminal. {@link com.gtnhthing.item.ItemWcwt#openGui} compares it to ignore the repeat opens a
+     * held right click produces.
+     */
+    public ItemStack getTerminalStack() {
+        return this.wcwt == null ? null : this.wcwt.getItemStack();
+    }
+
+    /**
+     * True when the upgrade column holds a quantum bridge card - ours, or AE2FC's item. The slots
+     * are read directly, not the terminal's item NBT: the client copy of the terminal stack is not
+     * guaranteed to be the one the slots write into, and the slots are what the player sees.
+     */
+    public boolean hasQuantumBridgeCard() {
+        for (final SlotRestrictedInput upgrade : this.getUpgradeSlots()) {
+            if (com.gtnhthing.item.ItemWcwt.isQuantumBridgeCard(upgrade.getStack())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * True when the upgrade column holds the drive card - 1.21's {@code wcwt:drive_card}. Like the
+     * quantum card, the slots are read directly so a client-side copy of the terminal stack cannot
+     * disagree with what the player sees.
+     */
+    public boolean hasDriveCard() {
+        for (final SlotRestrictedInput upgrade : this.getUpgradeSlots()) {
+            if (upgrade.getStack() != null && upgrade.getStack()
+                .getItem() == com.gtnhthing.proxy.CommonProxy.driveCard) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * 1.21's {@code DriveActionPacket}, server half. Everything is re-checked here: the card must
+     * still be installed and the target block must belong to this terminal's grid, so a stale or
+     * forged packet cannot reach a drive outside the network.
+     */
+    public void handleDriveAction(final EntityPlayerMP player, final int action, final int x, final int y, final int z,
+        final int slot, final int value, final ItemStack key) {
+        if (!this.hasDriveCard()) {
+            return;
+        }
+        // Every one of these actions can only come from an open panel, so the server's own flag is
+        // re-armed here. A lost open notice would otherwise freeze the snapshot stream for good -
+        // the panel would keep drawing the cells it last saw, even after they were taken out.
+        this.drivePanelOpen = true;
+        if (action == com.gtnhthing.network.PacketDriveAction.PANEL_OPEN) {
+            this.drivePanelOpen = true;
+            this.drivePollTimer = 10;
+            return;
+        }
+        if (action == com.gtnhthing.network.PacketDriveAction.PANEL_CLOSE) {
+            this.drivePanelOpen = false;
+            this.clearDriveSelection();
+            return;
+        }
+        final TileDrive drive = this.driveAt(player, x, y, z);
+        // Only the actions that name a drive need one; the drawer's edits act on the selection the
+        // server already remembers, exactly like the reference's session object.
+        if ((action == com.gtnhthing.network.PacketDriveAction.SET_PRIORITY
+            || action == com.gtnhthing.network.PacketDriveAction.CELL_CLICK
+            || action == com.gtnhthing.network.PacketDriveAction.SELECT) && drive == null) {
+            return;
+        }
+        switch (action) {
+            case com.gtnhthing.network.PacketDriveAction.SET_PRIORITY -> {
+                drive.setPriority(value);
+                drive.markDirty();
+            }
+            case com.gtnhthing.network.PacketDriveAction.CELL_CLICK -> {
+                this.clickDriveCell(player, drive, slot, value == 1);
+                // 1.21 clears the drawer when the clicked slot is the selected one.
+                if (this.driveSelected && this.driveSelX == drive.xCoord
+                    && this.driveSelY == drive.yCoord
+                    && this.driveSelZ == drive.zCoord
+                    && this.driveSelSlot == slot) {
+                    this.clearDriveSelection();
+                }
+            }
+            case com.gtnhthing.network.PacketDriveAction.SELECT -> this.selectDriveCell(player, drive, slot);
+            case com.gtnhthing.network.PacketDriveAction.DESELECT -> {
+                this.rememberDriveKeptConfig(player);
+                this.clearDriveSelection();
+            }
+            case com.gtnhthing.network.PacketDriveAction.PARTITION -> this
+                .editSelectedDriveCell(player, (edited, cell) -> this.partitionCell(player, edited));
+            case com.gtnhthing.network.PacketDriveAction.CLEAR -> this.editSelectedDriveCell(player, (edited, cell) -> {
+                final IInventory config = cell.getConfigInventory(edited);
+                if (config == null) {
+                    return false;
+                }
+                for (int i = 0; i < config.getSizeInventory(); i++) {
+                    config.setInventorySlotContents(i, null);
+                }
+                config.markDirty();
+                return true;
+            });
+            case com.gtnhthing.network.PacketDriveAction.COPY_MODE -> {
+                this.driveCopyKeep = !this.driveCopyKeep;
+                if (!this.driveCopyKeep) {
+                    this.driveKeptConfig.clear();
+                }
+                this.sendDriveCellDetail(player);
+            }
+            case com.gtnhthing.network.PacketDriveAction.FUZZY -> this.editSelectedDriveCell(player, (edited, cell) -> {
+                final appeng.api.config.FuzzyMode current = cell.getFuzzyMode(edited);
+                int index = 0;
+                for (int i = 0; i < DRIVE_FUZZY_ORDER.length; i++) {
+                    if (DRIVE_FUZZY_ORDER[i] == current) {
+                        index = i;
+                    }
+                }
+                final int step = value < 0 ? -1 : 1;
+                int next = (index + step) % DRIVE_FUZZY_ORDER.length;
+                if (next < 0) {
+                    next += DRIVE_FUZZY_ORDER.length;
+                }
+                cell.setFuzzyMode(edited, DRIVE_FUZZY_ORDER[next]);
+                return true;
+            });
+            case com.gtnhthing.network.PacketDriveAction.CONFIG_SET -> this
+                .editSelectedDriveCell(player, (edited, cell) -> {
+                    final IInventory config = cell.getConfigInventory(edited);
+                    if (config == null || slot < 0 || slot >= config.getSizeInventory()) {
+                        return false;
+                    }
+                    ItemStack one = null;
+                    if (key != null) {
+                        one = key.copy();
+                        one.stackSize = 1;
+                    }
+                    config.setInventorySlotContents(slot, one);
+                    config.markDirty();
+                    final IInventory saved = cell.getConfigInventory(edited);
+                    final boolean matched = saved != null
+                        && ItemStack.areItemStacksEqual(one, saved.getStackInSlot(slot));
+                    LOG.info("[WCWT] drive config slot={} persisted={}", slot, matched);
+                    return true;
+                });
+            case com.gtnhthing.network.PacketDriveAction.UPGRADE_CLICK -> this
+                .editSelectedDriveCell(player, (edited, cell) -> {
+                    final IInventory upgrades = cell.getUpgradesInventory(edited);
+                    if (upgrades == null || slot < 0 || slot >= upgrades.getSizeInventory()) {
+                        return false;
+                    }
+                    final ItemStack carried = player.inventory.getItemStack();
+                    if (carried == null) {
+                        final ItemStack inSlot = upgrades.getStackInSlot(slot);
+                        if (inSlot == null) {
+                            return false;
+                        }
+                        upgrades.setInventorySlotContents(slot, null);
+                        upgrades.markDirty();
+                        player.inventory.setItemStack(inSlot.copy());
+                        player.updateHeldItem();
+                        return true;
+                    }
+                    if (upgrades.getStackInSlot(slot) != null) {
+                        return false;
+                    }
+                    if (!(carried.getItem() instanceof appeng.api.implementations.items.IUpgradeModule)) {
+                        return false;
+                    }
+                    final ItemStack one = carried.copy();
+                    one.stackSize = 1;
+                    upgrades.setInventorySlotContents(slot, one);
+                    upgrades.markDirty();
+                    final ItemStack left;
+                    if (carried.stackSize <= 1) {
+                        left = null;
+                    } else {
+                        left = carried;
+                        left.stackSize--;
+                    }
+                    player.inventory.setItemStack(left);
+                    player.updateHeldItem();
+                    return true;
+                });
+            default -> {
+                return;
+            }
+        }
+        // The panel is packet-driven: force the next tick to push a fresh snapshot instead of
+        // leaving the cards half a second behind the click that just changed them.
+        this.drivePollTimer = 9;
+        this.sendDriveCellDetail(player);
+    }
+
+    /**
+     * 1.21's {@code clickCell}, run through AE2's own drive slot.
+     *
+     * <p>
+     * The slot is built exactly the way {@code ContainerDrive} builds it - the drive tile is the
+     * inventory - so the validity check, the stack limit and the inventory notification are the
+     * drive's own, and the stack moves through the same {@code Slot} calls a normal click makes:
+     * {@code getStack}, {@code putStack} and {@code decrStackSize}. The cursor follows with
+     * {@code updateHeldItem}, which is vanilla's own "send the carried stack" path.
+     */
+    private void clickDriveCell(final EntityPlayerMP player, final TileDrive drive, final int index,
+        final boolean shift) {
+        if (index < 0 || index >= drive.getSizeInventory()) {
+            return;
+        }
+        final SlotRestrictedInput slot = new SlotRestrictedInput(
+            SlotRestrictedInput.PlacableItemType.STORAGE_CELLS,
+            drive,
+            index,
+            HIDDEN_SLOT,
+            HIDDEN_SLOT,
+            this.getInventoryPlayer());
+        // The slot is not registered here - the drive is not part of this window - but AE2's
+        // SlotRestrictedInput asks the container for `isValidForSlot`, so it still needs to know
+        // whose click it is answering.
+        slot.setContainer(this);
+        final ItemStack carried = player.inventory.getItemStack();
+        final ItemStack inSlot = slot.getStack();
+        if (carried == null) {
+            if (inSlot == null || !slot.canTakeStack(player)) {
+                return;
+            }
+            final ItemStack taken = slot.decrStackSize(1);
+            if (taken == null) {
+                return;
+            }
+            if (shift) {
+                if (!player.inventory.addItemStackToInventory(taken)) {
+                    slot.putStack(inSlot);
+                }
+            } else {
+                player.inventory.setItemStack(taken);
+            }
+        } else {
+            if (!slot.isItemValid(carried)) {
+                return;
+            }
+            if (inSlot == null) {
+                final int amount = Math.min(carried.stackSize, slot.getSlotStackLimit());
+                slot.putStack(carried.splitStack(amount));
+                if (carried.stackSize <= 0) {
+                    player.inventory.setItemStack(null);
+                }
+            } else if (carried.stackSize == 1) {
+                slot.putStack(carried);
+                player.inventory.setItemStack(inSlot);
+            }
+        }
+        // This click never goes through a container slot click, so the cursor is not synced by
+        // vanilla's click window path; updateHeldItem is the same notice that path sends.
+        player.updateHeldItem();
+        this.driveDetailDirty(player);
+    }
+
+    /** Right-click on an editable cell: open the drawer and answer with its contents. */
+    private void selectDriveCell(final EntityPlayerMP player, final TileDrive drive, final int slot) {
+        final IInventory inventory = drive.getInternalInventory();
+        if (slot < 0 || slot >= inventory.getSizeInventory()) {
+            return;
+        }
+        if (!isWorkbenchEditable(inventory.getStackInSlot(slot))) {
+            return;
+        }
+        this.rememberDriveKeptConfig(player);
+        this.driveSelected = true;
+        this.driveSelX = drive.xCoord;
+        this.driveSelY = drive.yCoord;
+        this.driveSelZ = drive.zCoord;
+        this.driveSelSlot = slot;
+        // Reference SELECT: copy-mode with a kept filter fills the next cell when it is empty.
+        if (this.driveCopyKeep && !this.driveKeptConfig.isEmpty()) {
+            this.editSelectedDriveCell(player, (edited, cell) -> {
+                final IInventory config = cell.getConfigInventory(edited);
+                if (config == null) {
+                    return false;
+                }
+                for (int i = 0; i < config.getSizeInventory(); i++) {
+                    if (config.getStackInSlot(i) != null) {
+                        return false;
+                    }
+                }
+                for (int i = 0; i < Math.min(config.getSizeInventory(), this.driveKeptConfig.size()); i++) {
+                    final ItemStack kept = this.driveKeptConfig.get(i);
+                    config.setInventorySlotContents(i, kept == null ? null : kept.copy());
+                }
+                config.markDirty();
+                return true;
+            });
+        }
+        this.sendDriveCellDetail(player);
+    }
+
+    private void clearDriveSelection() {
+        this.driveSelected = false;
+        this.driveSelSlot = -1;
+    }
+
+    /** Reference {@code rememberKeptConfig}: snapshot the selected cell's filter for copy mode. */
+    private void rememberDriveKeptConfig(final EntityPlayerMP player) {
+        if (!this.driveCopyKeep || !this.driveSelected) {
+            return;
+        }
+        this.driveKeptConfig.clear();
+        final TileDrive drive = this.driveAt(player, this.driveSelX, this.driveSelY, this.driveSelZ);
+        if (drive == null) {
+            return;
+        }
+        final IInventory inventory = drive.getInternalInventory();
+        if (this.driveSelSlot < 0 || this.driveSelSlot >= inventory.getSizeInventory()) {
+            return;
+        }
+        final ItemStack stack = inventory.getStackInSlot(this.driveSelSlot);
+        if (!(stack != null && stack.getItem() instanceof appeng.api.storage.ICellWorkbenchItem cell)) {
+            return;
+        }
+        final IInventory config = cell.getConfigInventory(stack);
+        if (config == null) {
+            return;
+        }
+        for (int i = 0; i < config.getSizeInventory(); i++) {
+            final ItemStack kept = config.getStackInSlot(i);
+            this.driveKeptConfig.add(kept == null ? null : kept.copy());
+        }
+    }
+
+    /** One edit of the selected cell - reference {@code WcwtDriveHost.CellEdit}. */
+    private interface DriveCellEdit {
+
+        boolean apply(ItemStack edited, appeng.api.storage.ICellWorkbenchItem cell);
+    }
+
+    /**
+     * Reference {@code editCell}: edit a copy of the cell, then write it back. Writing the stack
+     * back through the drive's inventory is what makes AE2 rebuild that slot's cell handler, so the
+     * new partition/fuzzy/upgrade set takes effect on the network immediately.
+     */
+    private boolean editSelectedDriveCell(final EntityPlayerMP player, final DriveCellEdit edit) {
+        if (!this.driveSelected) {
+            return false;
+        }
+        final TileDrive drive = this.driveAt(player, this.driveSelX, this.driveSelY, this.driveSelZ);
+        if (drive == null) {
+            this.clearDriveSelection();
+            return false;
+        }
+        final IInventory inventory = drive.getInternalInventory();
+        if (this.driveSelSlot < 0 || this.driveSelSlot >= inventory.getSizeInventory()) {
+            this.clearDriveSelection();
+            return false;
+        }
+        final ItemStack current = inventory.getStackInSlot(this.driveSelSlot);
+        if (!(current != null && current.getItem() instanceof appeng.api.storage.ICellWorkbenchItem cell)) {
+            this.clearDriveSelection();
+            return false;
+        }
+        final ItemStack edited = current.copy();
+        if (!edit.apply(edited, cell)) {
+            return false;
+        }
+        inventory.setInventorySlotContents(this.driveSelSlot, edited);
+        drive.markDirty();
+        this.driveDetailDirty(player);
+        return true;
+    }
+
+    /**
+     * Reference PARTITION: partition the cell from what it currently stores. AE2's own helpers do
+     * exactly that - clearing first is what gives the reference's trailing empty slots.
+     */
+    private boolean partitionCell(final EntityPlayerMP player, final ItemStack edited) {
+        final ICellHandler handler = AEApi.instance()
+            .registries()
+            .cell()
+            .getHandler(edited);
+        if (handler == null) {
+            return false;
+        }
+        final TileDrive drive = this.driveAt(player, this.driveSelX, this.driveSelY, this.driveSelZ);
+        final IMEInventoryHandler<?> raw = handler
+            .getCellInventory(edited, drive, appeng.util.item.AEItemStackType.ITEM_STACK_TYPE);
+        if (!(raw instanceof ICellInventoryHandler<?>cellHandler)) {
+            return false;
+        }
+        TileDrive.unpartitionStorageCell(cellHandler);
+        TileDrive.partitionStorageCellToItemsOnCell(cellHandler);
+        return true;
+    }
+
+    /** The panel's snapshot and the drawer's counters both refresh on the next tick. */
+    private void driveDetailDirty(final EntityPlayerMP player) {
+        this.drivePollTimer = 9;
+        this.sendDriveCellDetail(player);
+    }
+
+    /** Reference {@code DriveCellDetailPacket}: the drawer's whole state, for the selected cell. */
+    private void sendDriveCellDetail(final EntityPlayerMP player) {
+        if (!this.drivePanelOpen || !this.driveSelected) {
+            return;
+        }
+        final TileDrive drive = this.driveAt(player, this.driveSelX, this.driveSelY, this.driveSelZ);
+        if (drive == null) {
+            this.clearDriveSelection();
+            return;
+        }
+        final IInventory inventory = drive.getInternalInventory();
+        if (this.driveSelSlot < 0 || this.driveSelSlot >= inventory.getSizeInventory()) {
+            this.clearDriveSelection();
+            return;
+        }
+        final ItemStack cellStack = inventory.getStackInSlot(this.driveSelSlot);
+        final com.gtnhthing.network.PacketDriveCell packet = new com.gtnhthing.network.PacketDriveCell();
+        packet.x = drive.xCoord;
+        packet.y = drive.yCoord;
+        packet.z = drive.zCoord;
+        packet.slot = this.driveSelSlot;
+        packet.cell = cellStack;
+        packet.copyKeep = this.driveCopyKeep;
+        packet.editable = isWorkbenchEditable(cellStack);
+        if (cellStack != null && cellStack.getItem() instanceof appeng.api.storage.ICellWorkbenchItem cell) {
+            final IInventory config = cell.getConfigInventory(cellStack);
+            if (config != null) {
+                for (int i = 0; i < config.getSizeInventory(); i++) {
+                    packet.config.add(config.getStackInSlot(i));
+                }
+            }
+            final IInventory upgrades = cell.getUpgradesInventory(cellStack);
+            if (upgrades != null) {
+                for (int i = 0; i < Math.min(4, upgrades.getSizeInventory()); i++) {
+                    packet.upgrades.add(upgrades.getStackInSlot(i));
+                }
+                packet.fuzzyAvailable = hasFuzzyCard(upgrades);
+            }
+            packet.fuzzy = cell.getFuzzyMode(cellStack)
+                .name();
+            final com.gtnhthing.network.PacketDriveList.Cell stats = new com.gtnhthing.network.PacketDriveList.Cell();
+            fillDriveCell(stats, cellStack, drive);
+            packet.usedBytes = stats.usedBytes;
+            packet.totalBytes = stats.totalBytes;
+            packet.usedTypes = stats.storedTypes;
+            packet.totalTypes = stats.totalTypes;
+        }
+        com.gtnhthing.network.WcwtNetwork.CHANNEL.sendTo(packet, player);
+    }
+
+    private static boolean hasFuzzyCard(final IInventory upgrades) {
+        for (int i = 0; i < upgrades.getSizeInventory(); i++) {
+            final ItemStack upgrade = upgrades.getStackInSlot(i);
+            if (upgrade != null && upgrade.getItem() instanceof appeng.api.implementations.items.IUpgradeModule module
+                && module.getType(upgrade) == appeng.api.config.Upgrades.FUZZY) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isWorkbenchEditable(final ItemStack stack) {
+        return stack != null && stack.getItem() instanceof appeng.api.storage.ICellWorkbenchItem cell
+            && cell.isEditable(stack);
+    }
+
+    private TileDrive driveAt(final EntityPlayerMP player, final int x, final int y, final int z) {
+        final TileEntity tile = player.worldObj.getTileEntity(x, y, z);
+        if (!(tile instanceof TileDrive drive)) {
+            return null;
+        }
+        final IGrid grid = this.currentGrid();
+        if (grid == null) {
+            return null;
+        }
+        for (final IGridNode node : grid.getMachines(TileDrive.class)) {
+            if (node.getMachine() == drive) {
+                return drive;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Streams the drive panel's snapshot. 1.21 pushes one list on open and one on every change;
+     * polling ten times a second is simpler here and costs one grid walk every 500 ms.
+     */
+    private void syncDrivePanel() {
+        if (!this.drivePanelOpen || this.wcwt == null) {
+            return;
+        }
+        if (++this.drivePollTimer < 10) {
+            return;
+        }
+        this.drivePollTimer = 0;
+        if (!(this.getPlayerInv().player instanceof EntityPlayerMP player)) {
+            return;
+        }
+        final List<com.gtnhthing.network.PacketDriveList.Drive> drives = new ArrayList<>();
+        final IGrid grid = this.currentGrid();
+        if (grid != null) {
+            for (final IGridNode node : grid.getMachines(TileDrive.class)) {
+                if (!(node.getMachine() instanceof TileDrive drive)) {
+                    continue;
+                }
+                final com.gtnhthing.network.PacketDriveList.Drive entry = new com.gtnhthing.network.PacketDriveList.Drive();
+                entry.x = drive.xCoord;
+                entry.y = drive.yCoord;
+                entry.z = drive.zCoord;
+                entry.priority = drive.getPriority();
+                final IInventory inventory = drive.getInternalInventory();
+                for (int i = 0; i < com.gtnhthing.network.PacketDriveList.SLOTS; i++) {
+                    final ItemStack cell = i < inventory.getSizeInventory() ? inventory.getStackInSlot(i) : null;
+                    entry.cells[i].stack = cell;
+                    entry.cells[i].editable = isWorkbenchEditable(cell);
+                    if (cell != null) {
+                        fillDriveCell(entry.cells[i], cell, drive);
+                    }
+                }
+                drives.add(entry);
+            }
+        }
+        com.gtnhthing.network.WcwtNetwork.CHANNEL.sendTo(new com.gtnhthing.network.PacketDriveList(drives), player);
+        // Reference DriveCellDetailPacket follows the same poll, keeping the drawer's counters live.
+        this.sendDriveCellDetail(player);
+    }
+
+    private static void fillDriveCell(final com.gtnhthing.network.PacketDriveList.Cell out, final ItemStack cell,
+        final TileDrive drive) {
+        final ICellHandler handler = AEApi.instance()
+            .registries()
+            .cell()
+            .getHandler(cell);
+        if (handler == null) {
+            return;
+        }
+        final IMEInventoryHandler<?> raw = handler
+            .getCellInventory(cell, drive, appeng.util.item.AEItemStackType.ITEM_STACK_TYPE);
+        if (!(raw instanceof ICellInventoryHandler<?>cellHandler)) {
+            return;
+        }
+        final ICellInventory<?> inventory = cellHandler.getCellInv();
+        out.usedBytes = inventory.getUsedBytes();
+        out.totalBytes = inventory.getTotalBytes();
+        out.storedTypes = inventory.getStoredItemTypes();
+        out.totalTypes = inventory.getTotalItemTypes();
+        out.state = (byte) inventory.getStatusForCell();
     }
 
     /**
@@ -802,11 +1540,12 @@ public class ContainerWcwt extends ContainerPatternTerm {
             if (in.tagCount() == 0 || out.tagCount() == 0) {
                 continue;
             }
-            if (!canScale(in, scale, divide) || !canScale(out, scale, divide)) {
+            if (!canScale(in, scale, divide, this.circuitAlwaysOne())
+                || !canScale(out, scale, divide, this.circuitAlwaysOne())) {
                 continue;
             }
-            scaleAmounts(in, scale, divide);
-            scaleAmounts(out, scale, divide);
+            scaleAmounts(in, scale, divide, this.circuitAlwaysOne());
+            scaleAmounts(out, scale, divide, this.circuitAlwaysOne());
             slot.putStack(edited);
             changed++;
         }
@@ -1121,35 +1860,36 @@ public class ContainerWcwt extends ContainerPatternTerm {
             return;
         }
         long gcd = 0;
+        final boolean keepCircuit = this.circuitAlwaysOne();
         for (int i = 0; i < in.getSizeInventory(); i++) {
             final IAEStack<?> stack = in.getAEStackInSlot(i);
             // The circuit is not part of the ratio - see {@link #scaleEditor}.
-            if (stack != null && !com.gtnhthing.util.ProgrammingCircuit.isCircuit(stack)) {
+            if (stack != null && !(keepCircuit && com.gtnhthing.util.ProgrammingCircuit.isCircuit(stack))) {
                 gcd = gcd(gcd, stack.getStackSize());
             }
         }
         for (int i = 0; i < out.getSizeInventory(); i++) {
             final IAEStack<?> stack = out.getAEStackInSlot(i);
-            if (stack != null && !com.gtnhthing.util.ProgrammingCircuit.isCircuit(stack)) {
+            if (stack != null && !(keepCircuit && com.gtnhthing.util.ProgrammingCircuit.isCircuit(stack))) {
                 gcd = gcd(gcd, stack.getStackSize());
             }
         }
         if (gcd <= 1L) {
             return;
         }
-        divideEditor(in, (int) Math.min(gcd, Integer.MAX_VALUE));
-        divideEditor(out, (int) Math.min(gcd, Integer.MAX_VALUE));
+        divideEditor(in, (int) Math.min(gcd, Integer.MAX_VALUE), keepCircuit);
+        divideEditor(out, (int) Math.min(gcd, Integer.MAX_VALUE), keepCircuit);
         this.inputsSync.markDirty();
         this.outputsSync.markDirty();
     }
 
-    private static void divideEditor(final IAEStackInventory inventory, final int divisor) {
+    private static void divideEditor(final IAEStackInventory inventory, final int divisor, final boolean keepCircuit) {
         for (int i = 0; i < inventory.getSizeInventory(); i++) {
             final IAEStack<?> stack = inventory.getAEStackInSlot(i);
             if (stack != null) {
                 // "编程器电路始终为一": "=1" brings the pattern down to one circuit, not to a fraction
                 // of it, so the circuit is left exactly where it was.
-                if (com.gtnhthing.util.ProgrammingCircuit.isCircuit(stack)) {
+                if (keepCircuit && com.gtnhthing.util.ProgrammingCircuit.isCircuit(stack)) {
                     continue;
                 }
                 // {@code Math.abs}: an amount that already wrapped negative (uncapped multiply from
@@ -1187,21 +1927,22 @@ public class ContainerWcwt extends ContainerPatternTerm {
         if (in == null || out == null) {
             return;
         }
-        if (!editorCanScale(in, mult) || !editorCanScale(out, mult)) {
+        if (!editorCanScale(in, mult, this.circuitAlwaysOne()) || !editorCanScale(out, mult, this.circuitAlwaysOne())) {
             LOG.info("[WCWT] editor x{} skipped: an amount does not {} evenly", mult, mult > 0 ? "multiply" : "divide");
             return;
         }
-        scaleEditorInventory(in, mult);
-        scaleEditorInventory(out, mult);
+        scaleEditorInventory(in, mult, this.circuitAlwaysOne());
+        scaleEditorInventory(out, mult, this.circuitAlwaysOne());
         this.inputsSync.markDirty();
         this.outputsSync.markDirty();
     }
 
-    private static boolean editorCanScale(final IAEStackInventory inventory, final int mult) {
+    private static boolean editorCanScale(final IAEStackInventory inventory, final int mult,
+        final boolean keepCircuit) {
         final long factor = mult < 0 ? -mult : mult;
         for (int i = 0; i < inventory.getSizeInventory(); i++) {
             final IAEStack<?> stack = inventory.getAEStackInSlot(i);
-            if (stack == null || com.gtnhthing.util.ProgrammingCircuit.isCircuit(stack)) {
+            if (stack == null || (keepCircuit && com.gtnhthing.util.ProgrammingCircuit.isCircuit(stack))) {
                 continue;
             }
             final long size = Math.abs(stack.getStackSize());
@@ -1219,11 +1960,12 @@ public class ContainerWcwt extends ContainerPatternTerm {
         return true;
     }
 
-    private static void scaleEditorInventory(final IAEStackInventory inventory, final int mult) {
+    private static void scaleEditorInventory(final IAEStackInventory inventory, final int mult,
+        final boolean keepCircuit) {
         final long factor = mult < 0 ? -mult : mult;
         for (int i = 0; i < inventory.getSizeInventory(); i++) {
             final IAEStack<?> stack = inventory.getAEStackInSlot(i);
-            if (stack == null || com.gtnhthing.util.ProgrammingCircuit.isCircuit(stack)) {
+            if (stack == null || (keepCircuit && com.gtnhthing.util.ProgrammingCircuit.isCircuit(stack))) {
                 continue;
             }
             final long size = Math.abs(stack.getStackSize());
@@ -1248,12 +1990,12 @@ public class ContainerWcwt extends ContainerPatternTerm {
             }
             final NBTTagList in = tag.getTagList("in", NBT.TAG_COMPOUND);
             final NBTTagList out = tag.getTagList("out", NBT.TAG_COMPOUND);
-            long gcd = greatestDivisor(in, out);
+            long gcd = greatestDivisor(in, out, this.circuitAlwaysOne());
             if (gcd <= 1L) {
                 continue;
             }
-            scaleAmounts(in, (int) Math.min(gcd, Integer.MAX_VALUE), true);
-            scaleAmounts(out, (int) Math.min(gcd, Integer.MAX_VALUE), true);
+            scaleAmounts(in, (int) Math.min(gcd, Integer.MAX_VALUE), true, this.circuitAlwaysOne());
+            scaleAmounts(out, (int) Math.min(gcd, Integer.MAX_VALUE), true, this.circuitAlwaysOne());
             slot.putStack(edited);
             changed++;
         }
@@ -1315,7 +2057,8 @@ public class ContainerWcwt extends ContainerPatternTerm {
      * recipe. Counting it made every ÷2 on a circuit pattern fail the divisibility test, and every
      * ×2 ask the machine for a recipe that does not exist.
      */
-    private static boolean canScale(final NBTTagList list, final int scale, final boolean divide) {
+    private static boolean canScale(final NBTTagList list, final int scale, final boolean divide,
+        final boolean keepCircuit) {
         if (!divide) {
             // GTNH's own guard, from {@code ContainerPatternTerm.canMultiplyOrDivide}: refuse only
             // when the product leaves {@code long} range. A tighter ceiling (1.21's 999999 units)
@@ -1323,7 +2066,7 @@ public class ContainerWcwt extends ContainerPatternTerm {
             // passed, which is exactly what "the multiplier only works once" looks like.
             for (int i = 0; i < list.tagCount(); i++) {
                 final NBTTagCompound entry = list.getCompoundTagAt(i);
-                if (com.gtnhthing.util.ProgrammingCircuit.isCircuit(entry)) {
+                if (keepCircuit && com.gtnhthing.util.ProgrammingCircuit.isCircuit(entry)) {
                     continue;
                 }
                 final long amount = amountOf(entry);
@@ -1335,7 +2078,7 @@ public class ContainerWcwt extends ContainerPatternTerm {
         }
         for (int i = 0; i < list.tagCount(); i++) {
             final NBTTagCompound entry = list.getCompoundTagAt(i);
-            if (com.gtnhthing.util.ProgrammingCircuit.isCircuit(entry)) {
+            if (keepCircuit && com.gtnhthing.util.ProgrammingCircuit.isCircuit(entry)) {
                 continue;
             }
             final long amount = amountOf(entry);
@@ -1346,11 +2089,12 @@ public class ContainerWcwt extends ContainerPatternTerm {
         return true;
     }
 
-    private static void scaleAmounts(final NBTTagList list, final int scale, final boolean divide) {
+    private static void scaleAmounts(final NBTTagList list, final int scale, final boolean divide,
+        final boolean keepCircuit) {
         for (int i = 0; i < list.tagCount(); i++) {
             final NBTTagCompound entry = list.getCompoundTagAt(i);
             // "编程器电路始终为一": the circuit picks the machine's recipe, so it is not an amount.
-            if (com.gtnhthing.util.ProgrammingCircuit.isCircuit(entry)) {
+            if (keepCircuit && com.gtnhthing.util.ProgrammingCircuit.isCircuit(entry)) {
                 continue;
             }
             final long amount = amountOf(entry);
@@ -1371,17 +2115,17 @@ public class ContainerWcwt extends ContainerPatternTerm {
         return cnt != 0L ? Math.abs(cnt) : entry.getByte("Count") & 0xFF;
     }
 
-    private static long greatestDivisor(final NBTTagList in, final NBTTagList out) {
+    private static long greatestDivisor(final NBTTagList in, final NBTTagList out, final boolean keepCircuit) {
         long gcd = 0;
         // The circuit is not part of the ratio: "=1" must be able to bring a pattern down to one
         // circuit instead of stopping at 1 because gcd(circuit=1, everything else) is 1 anyway.
         for (int i = 0; i < in.tagCount(); i++) {
-            if (!com.gtnhthing.util.ProgrammingCircuit.isCircuit(in.getCompoundTagAt(i))) {
+            if (!(keepCircuit && com.gtnhthing.util.ProgrammingCircuit.isCircuit(in.getCompoundTagAt(i)))) {
                 gcd = gcd(gcd, amountOf(in.getCompoundTagAt(i)));
             }
         }
         for (int i = 0; i < out.tagCount(); i++) {
-            if (!com.gtnhthing.util.ProgrammingCircuit.isCircuit(out.getCompoundTagAt(i))) {
+            if (!(keepCircuit && com.gtnhthing.util.ProgrammingCircuit.isCircuit(out.getCompoundTagAt(i)))) {
                 gcd = gcd(gcd, amountOf(out.getCompoundTagAt(i)));
             }
         }
@@ -1409,14 +2153,18 @@ public class ContainerWcwt extends ContainerPatternTerm {
      * the old grid.
      *
      * <p>
-     * No Ctrl+hammer sink: the auto-fill watch is deliberately not wired up (see
-     * {@code NetworkRecipeFiller}'s note).
+     * {@code craftMissing} is the Ctrl+hammer: the cells the pull could not fill are handed to
+     * {@link #queueCraftRequests}, which queues one crafting plan per ingredient for the confirm
+     * screen. The pull itself is unchanged - what is already stored still moves into the grid, only
+     * the leftovers become crafting requests.
      */
-    public void fillCraftGridFromRecipe(final EntityPlayer player, final ItemStack[][] recipe) {
+    public void fillCraftGridFromRecipe(final EntityPlayer player, final ItemStack[][] recipe,
+        final boolean craftMissing) {
         final IInventory craftGrid = this.getInventoryByName("crafting");
         if (craftGrid == null || recipe == null) {
             return;
         }
+        final List<ItemStack[]> pending = craftMissing ? new ArrayList<>() : null;
         com.gtnhthing.integration.NetworkRecipeFiller.fillFromRecipe(
             player,
             craftGrid,
@@ -1426,10 +2174,95 @@ public class ContainerWcwt extends ContainerPatternTerm {
             this.getViewCells(),
             this.useRealItems(),
             recipe,
-            null);
+            pending == null ? null : (slot, variants) -> pending.add(variants));
         this.onCraftMatrixChanged(craftGrid);
         this.saveChanges();
         this.detectAndSendChanges();
+        if (pending != null) {
+            this.queueCraftRequests(pending);
+        }
+    }
+
+    /**
+     * Ctrl+hammer: hand the ingredients the pull left behind to {@link WcwtCraftRequests}.
+     *
+     * <p>
+     * Only the ingredients the grid holds a pattern for are queued; the rest cannot be requested at
+     * all. Cells that want the same item are summed into one request, so a recipe whose six cells
+     * all want the same item asks for six of it in one screen instead of six screens. Each request
+     * then opens AE2's craft-amount screen with the item and amount prefilled - the same route
+     * GTNH's pick-block takes - and AE2's own screens do the rest: this container is closed the
+     * moment the first of them opens, so it cannot own the sequence.
+     */
+    private void queueCraftRequests(final List<ItemStack[]> pending) {
+        final ICraftingGrid cg = craftingGrid();
+        final IActionHost host = this.getActionHost();
+        final IGridNode node = host == null ? null : host.getActionableNode();
+        final IGrid grid = node == null ? null : node.getGrid();
+        if (cg == null || grid == null) {
+            LOG.warn("[WCWT] ctrl-hammer: no grid (grid {} / crafting {})", grid, cg);
+            return;
+        }
+        final EntityPlayer player = this.getPlayerInv().player;
+        final List<IAEItemStack> requests = new ArrayList<>();
+        for (final ItemStack[] variants : pending) {
+            final IAEItemStack request = firstCraftable(cg, variants, player);
+            if (request == null) {
+                LOG.info("[WCWT] ctrl-hammer: no pattern for {}", describeVariants(variants));
+                continue;
+            }
+            final IAEItemStack same = findSameItem(requests, request);
+            if (same == null) {
+                requests.add(request);
+            } else {
+                same.setStackSize(same.getStackSize() + request.getStackSize());
+            }
+        }
+        if (requests.isEmpty()) {
+            this.notifyUpload("gui.gtnhthing.nei.hammer.no_pattern");
+            return;
+        }
+        WcwtCraftRequests.enqueue(player, this.getTargetSlotIndex(), requests);
+    }
+
+    private static IAEItemStack findSameItem(final List<IAEItemStack> requests, final IAEItemStack request) {
+        for (final IAEItemStack existing : requests) {
+            if (existing.isSameType(request)) {
+                return existing;
+            }
+        }
+        return null;
+    }
+
+    private static String describeVariants(final ItemStack[] variants) {
+        return variants == null || variants.length == 0 || variants[0] == null ? "?" : variants[0].getDisplayName();
+    }
+
+    /**
+     * The first variant of a cell the grid holds a pattern for, at the amount the cell asked for.
+     *
+     * <p>
+     * "Has a pattern" is {@code getCraftingFor}, not {@code canEmitFor}: the latter is AE2's emit
+     * flag for the pseudo items a pattern can produce out of nothing (water and the like), so gating
+     * on it made every ordinary ingredient look unmakeable.
+     */
+    private static IAEItemStack firstCraftable(final ICraftingGrid cg, final ItemStack[] variants,
+        final EntityPlayer player) {
+        if (variants == null) {
+            return null;
+        }
+        for (final ItemStack variant : variants) {
+            final IAEItemStack request = AEItemStack.create(variant);
+            if (request == null) {
+                continue;
+            }
+            request.setStackSize(Math.max(1, variant.stackSize));
+            if (!cg.getCraftingFor(request, null, 0, player.worldObj)
+                .isEmpty()) {
+                return request;
+            }
+        }
+        return null;
     }
 
     /**
@@ -1536,6 +2369,7 @@ public class ContainerWcwt extends ContainerPatternTerm {
 
     public boolean uploadPattern(final long preferredId, final String search, final String recipeKey) {
         final boolean explicit = preferredId > 0;
+        this.uploadAmbiguous = false;
         if (this.patternSlotOut == null) {
             return uploadFailed("no edit slot", explicit);
         }
@@ -1562,6 +2396,8 @@ public class ContainerWcwt extends ContainerPatternTerm {
         // leave a hand-made crafting pattern with nowhere to go at all.
         if (!crafting && key.isEmpty() && word.isEmpty() && !explicit) {
             LOG.info("[WCWT] upload refused: nothing names a provider (no key, no search, no row)");
+            // Nothing was named at all: WTCT's "names nobody" half of an ambiguous upload.
+            this.uploadAmbiguous = true;
             this.notifyUpload("gui.gtnhthing.upload.nokey");
             return false;
         }
@@ -1682,6 +2518,9 @@ public class ContainerWcwt extends ContainerPatternTerm {
         }
         if (target < 0 && (!family.isEmpty() || !word.isEmpty() || crafting)) {
             target = providerForSearch(word, family, crafting);
+            // One provider is a decision; none or several is a question the terminal must not answer
+            // by itself. The switch decides what happens to the pattern next.
+            this.uploadAmbiguous = this.lastSearchMatches != 1;
             via = crafting ? "crafting machine"
                 : family.isEmpty() ? "name match \"" + word + "\"" : "recipe family \"" + family + "\"";
         }
@@ -2108,10 +2947,13 @@ public class ContainerWcwt extends ContainerPatternTerm {
                 .toLowerCase(java.util.Locale.ROOT);
         long byFamily = -1;
         int byFamilyFree = 0;
+        int byFamilyMatches = 0;
         long byName = -1;
         int byNameFree = 0;
+        int byNameMatches = 0;
         long craftingTarget = -1;
         int craftingFree = 0;
+        int craftingMatches = 0;
         for (final PatternProviderTracker.Tracker tracker : this.providerTracker.all()) {
             // 1.7.10's interface terminal keeps a per-interface "hidden" flag, and a hidden
             // interface is by definition one the player does not want to see or fill. Skipping it
@@ -2129,20 +2971,26 @@ public class ContainerWcwt extends ContainerPatternTerm {
                 continue;
             }
             if (crafting) {
+                craftingMatches++;
                 if (free > craftingFree) {
                     craftingTarget = tracker.id();
                     craftingFree = free;
                 }
             } else if (!family.isEmpty() && family.equals(machineFamily(tracker.name()))) {
+                byFamilyMatches++;
                 if (free > byFamilyFree) {
                     byFamily = tracker.id();
                     byFamilyFree = free;
                 }
-            } else if (!needle.isEmpty() && nameMatches(tracker.name(), needle) && free > byNameFree) {
-                byName = tracker.id();
-                byNameFree = free;
+            } else if (!needle.isEmpty() && nameMatches(tracker.name(), needle)) {
+                byNameMatches++;
+                if (free > byNameFree) {
+                    byName = tracker.id();
+                    byNameFree = free;
+                }
             }
         }
+        this.lastSearchMatches = crafting ? craftingMatches : byFamilyMatches > 0 ? byFamilyMatches : byNameMatches;
         return crafting ? craftingTarget : byFamily >= 0 ? byFamily : byName;
     }
 
@@ -2358,6 +3206,14 @@ public class ContainerWcwt extends ContainerPatternTerm {
      * The pattern terminal reports {@code false} because its grid is virtual. WCWT's 3x3 holds real
      * items persisted in the terminal's NBT, so the result slot must consume them for real.
      */
+    private void returnSingularity() {
+        final ItemStack leftover = this.singularitySlot.getStack();
+        this.singularitySlot.putStack(null);
+        if (!this.getPlayerInv().player.inventory.addItemStackToInventory(leftover)) {
+            this.getPlayerInv().player.dropPlayerItemWithRandomChoice(leftover, false);
+        }
+    }
+
     @Override
     public boolean useRealItems() {
         return true;
@@ -2377,7 +3233,16 @@ public class ContainerWcwt extends ContainerPatternTerm {
             this.wcwt.flushDirty();
             // 1.21 AE2WTLib tops the terminal up from the quantum-linked network while its menu is
             // open ({@code WTMenuHost.recharge}). Server-side only: the grid lives there.
-            this.wcwt.quantumTick();
+            if (Platform.isServer() && !this.hasQuantumBridgeCard()
+                && this.singularitySlot != null
+                && this.singularitySlot.getHasStack()) {
+                returnSingularity();
+                this.wcwt.flushDirty();
+            }
+            if (Platform.isServer() && !this.wcwt.updateQuantumLink(this.hasQuantumBridgeCard())) {
+                this.setValidContainer(false);
+                return;
+            }
         }
         super.detectAndSendChanges();
         final long elapsed = System.nanoTime() - probeStart;
@@ -2403,6 +3268,7 @@ public class ContainerWcwt extends ContainerPatternTerm {
             mergeProcessingInputs();
         }
         this.pollPatternProviders();
+        this.syncDrivePanel();
         if (++this.jobPollTimer < 20) {
             return;
         }
@@ -2432,6 +3298,10 @@ public class ContainerWcwt extends ContainerPatternTerm {
         super.onContainerClosed(player);
         if (this.wcwt != null) {
             this.wcwt.flushDirty();
+            // A worn terminal lives in the baubles inventory, which does not replicate the NBT this
+            // container just wrote - push the slot once on the way out so the next open starts from
+            // what the server actually has.
+            com.gtnhthing.util.BaubleTerminals.syncSlot(player, this.wcwt.getInventorySlot());
         }
     }
 
@@ -2792,6 +3662,62 @@ public class ContainerWcwt extends ContainerPatternTerm {
         }
     }
 
+    /** 1.21 AE2WTLib {@code PICK_BLOCK} / {@code CRAFT_IF_MISSING}, stored on the terminal item. */
+    public boolean pickBlockEnabled() {
+        return this.wcwt != null && this.wcwt.isPickBlock();
+    }
+
+    public boolean craftIfMissingEnabled() {
+        return this.wcwt != null && this.wcwt.isCraftIfMissing();
+    }
+
+    public void setPickBlockEnabled(final boolean enabled) {
+        if (this.wcwt != null) {
+            this.wcwt.setPickBlock(enabled);
+        }
+    }
+
+    public void setCraftIfMissingEnabled(final boolean enabled) {
+        if (this.wcwt != null) {
+            this.wcwt.setCraftIfMissing(enabled);
+        }
+    }
+
+    /**
+     * WTCT's three encoding switches. The circuit default is the one that changes behaviour: a
+     * terminal that has never been to the settings page keeps the circuit at one, which is what this
+     * container did before the switch existed.
+     */
+    public boolean circuitAlwaysOne() {
+        return this.wcwt == null || this.wcwt.isCircuitAlwaysOne();
+    }
+
+    public boolean stashAmbiguousUpload() {
+        return this.wcwt != null && this.wcwt.isStashAmbiguous();
+    }
+
+    public boolean hotIngotToCold() {
+        return this.wcwt != null && this.wcwt.isHotIngotToCold();
+    }
+
+    public void setCircuitAlwaysOne(final boolean enabled) {
+        if (this.wcwt != null) {
+            this.wcwt.setCircuitAlwaysOne(enabled);
+        }
+    }
+
+    public void setStashAmbiguousUpload(final boolean enabled) {
+        if (this.wcwt != null) {
+            this.wcwt.setStashAmbiguous(enabled);
+        }
+    }
+
+    public void setHotIngotToCold(final boolean enabled) {
+        if (this.wcwt != null) {
+            this.wcwt.setHotIngotToCold(enabled);
+        }
+    }
+
     // ---- the magnet filter page (1.21's MagnetMenu client actions) ---------------------------
     public boolean magnetPickupWhitelist() {
         return this.wcwt != null && this.wcwt.isMagnetPickupWhitelist();
@@ -2890,21 +3816,6 @@ public class ContainerWcwt extends ContainerPatternTerm {
             final ItemStack one = stack.copy();
             one.stackSize = 1;
             super.putStack(one);
-        }
-    }
-
-    /** {@link PrimaryGui} that reopens this terminal rather than an AE2 {@code GuiBridge}. */
-    private static final class WcwtPrimaryGui extends PrimaryGui {
-
-        WcwtPrimaryGui(final ItemStack icon, final TileEntity te, final ForgeDirection side, final int slotIndex) {
-            super(GuiType.WCWT, icon, te, side);
-            this.setSlotIndex(slotIndex);
-        }
-
-        @Override
-        public void open(final EntityPlayer player) {
-            // x carries the inventory slot for item-hosted terminals; see InventoryHandler.
-            InventoryHandler.openGui(player, player.worldObj, this.slotIndex, ForgeDirection.UNKNOWN, GuiType.WCWT);
         }
     }
 }

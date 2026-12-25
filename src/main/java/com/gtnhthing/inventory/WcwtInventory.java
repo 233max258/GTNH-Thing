@@ -92,6 +92,21 @@ public class WcwtInventory extends BaseWirelessInventory
     private static final String MAGNET_INSERT_NBT = "magnetInsert";
     private static final String MAGNET_NBT = "magnet";
     /**
+     * 1.21 AE2WTLib's two pick-block components, {@code PICK_BLOCK} and {@code CRAFT_IF_MISSING},
+     * kept on the terminal item so the switches survive closing the window.
+     */
+    private static final String PICK_BLOCK_NBT = "wcwtPickBlock";
+    private static final String CRAFT_IF_MISSING_NBT = "wcwtCraftIfMissing";
+    /**
+     * WTCT's three encoding switches, kept on the terminal item for the same reason the pick-block
+     * pair is: the encoder reads them from the stack, not from a screen that may be closed.
+     * {@code CircuitAlwaysOne} defaults to on (a programming circuit is a recipe selector, not an
+     * amount), the other two to off.
+     */
+    private static final String CIRCUIT_ALWAYS_ONE_NBT = "wcwtCircuitAlwaysOne";
+    private static final String STASH_AMBIGUOUS_NBT = "wcwtStashAmbiguous";
+    private static final String HOT_INGOT_TO_COLD_NBT = "wcwtHotIngotToCold";
+    /**
      * The four {@code MagnetMode} bytes, copied verbatim from AE2WTLib's enum: bit 0 is "magnet on",
      * bit 1 is "pickup into ME". 2 is therefore the odd one out - ME pickup with the magnet off.
      */
@@ -121,10 +136,23 @@ public class WcwtInventory extends BaseWirelessInventory
     /** {@code IncludeExclude}: false is BLACKLIST, which is what 1.21 defaults both filters to. */
     private boolean magnetPickupWhitelist;
     private boolean magnetInsertWhitelist;
+    /** 1.21 {@code PICK_BLOCK}: middle-clicking a block pulls it out of the network into the hotbar. */
+    private boolean pickBlock;
+    /** 1.21 {@code CRAFT_IF_MISSING}: the pull may at least say the item is craftable instead of stored. */
+    private boolean craftIfMissing;
+    /** WTCT's "编程器电路始终为一": a programming circuit keeps its amount through every multiply. */
+    private boolean circuitAlwaysOne = true;
+    /** WTCT's "匹配不唯一时存入缓存区": an upload that cannot name one provider parks its pattern in the cache. */
+    private boolean stashAmbiguous;
+    /** WTCT's "编码时把热锭编成冷却好的锭": an encode writes the cooled ingot for every hot one. */
+    private boolean hotIngotToCold;
     private final WirelessTerminalViewCells viewCells;
     /** 流体通道的监视器缓存，见 {@link #fluidMonitor()}。 */
     private IMEMonitor<IAEFluidStack> fluidMonitor;
     private IGrid fluidMonitorGrid;
+    /** 物品通道的监视器缓存，见 {@link #itemMonitor()}。 */
+    private IMEMonitor<IAEItemStack> itemMonitor;
+    private IGrid itemMonitorGrid;
     /**
      * The per-player item / fluid / essentia switches, kept on the terminal item exactly the way
      * AE2's own wireless terminal keeps them ({@code WirelessTerminalGuiObject.terminalSettings}).
@@ -207,7 +235,9 @@ public class WcwtInventory extends BaseWirelessInventory
     private int activePage;
 
     public WcwtInventory(ItemStack is, int slot, IGridNode gridNode, EntityPlayer player) {
-        super(is, slot, gridNode, player, StorageChannel.ITEMS);
+        // The five-argument constructor requires a wireless access point even for a valid QNB.
+        // getHandler() below delegates to the validated node rather than looking up an AP again.
+        super(is, slot, gridNode, player, StorageChannel.ITEMS, true);
         this.owner = player;
         this.viewCells = new WirelessTerminalViewCells(is);
         this.terminalSettings.readFromNBT(is.getTagCompound());
@@ -221,6 +251,13 @@ public class WcwtInventory extends BaseWirelessInventory
             this.magnetMode = magnet.getByte("mode");
             this.magnetPickupWhitelist = magnet.getBoolean("pickupWhitelist");
             this.magnetInsertWhitelist = magnet.getBoolean("insertWhitelist");
+            this.pickBlock = is.getTagCompound()
+                .getBoolean(PICK_BLOCK_NBT);
+            this.craftIfMissing = is.getTagCompound()
+                .getBoolean(CRAFT_IF_MISSING_NBT);
+            this.circuitAlwaysOne = flag(is.getTagCompound(), CIRCUIT_ALWAYS_ONE_NBT, true);
+            this.stashAmbiguous = flag(is.getTagCompound(), STASH_AMBIGUOUS_NBT, false);
+            this.hotIngotToCold = flag(is.getTagCompound(), HOT_INGOT_TO_COLD_NBT, false);
         }
         readCraftingGrid();
         readPatternState();
@@ -407,22 +444,50 @@ public class WcwtInventory extends BaseWirelessInventory
     @Override
     public IMEMonitor<?> getMEMonitor(IAEStackType<?> type) {
         if (type == AEItemStackType.ITEM_STACK_TYPE) {
-            return (IMEMonitor<IAEItemStack>) this;
+            return itemMonitor();
         }
         if (type == AEFluidStackType.FLUID_STACK_TYPE) {
             return fluidMonitor();
         }
-        // Everything else comes straight off the grid's storage cache, the same way AE2's own
+        // Any other channel comes straight off the grid's storage cache, the same way AE2's own
         // wireless terminal does it: that cache holds one monitor per registered type, so this
         // covers Thaumic Energistics' essentia (源质) and any other channel the pack adds, without
         // WCWT knowing their classes. Returning null here is what kept those types out of the
         // repo entirely - the container skips a type whose monitor is null.
+        final IStorageGrid storage = this.storageGrid();
+        return storage == null ? null : storage.getMEMonitor(type);
+    }
+
+    /**
+     * 网格的物品库存，和流体通道一样按网格缓存。
+     *
+     * <p>
+     * 这里原来返回 {@code this}。本类是 {@code MEMonitorHandler}，它只上报自己经手的注入/取出，从不把
+     * 内部监视器的 {@code onListUpdate} 转发出去 —— 而终端正是靠这个通知重发整张列表。隔了这一层，
+     * 从驱动器面板拿走一条物品元件后，它上面的物品还留在终端列表里；放进去也不会出现。流体通道一直
+     * 直连网格监视器，所以没有这个问题。
+     */
+    private IMEMonitor<IAEItemStack> itemMonitor() {
         final IGrid current = this.getGrid();
         if (current == null) {
+            this.itemMonitorGrid = null;
+            this.itemMonitor = null;
             return null;
         }
-        final IStorageGrid storage = current.getCache(IStorageGrid.class);
-        return storage == null ? null : storage.getMEMonitor(type);
+        if (current != this.itemMonitorGrid) {
+            final IStorageGrid storage = current.getCache(IStorageGrid.class);
+            if (storage == null) {
+                return null;
+            }
+            this.itemMonitorGrid = current;
+            this.itemMonitor = storage.getItemInventory();
+        }
+        return this.itemMonitor;
+    }
+
+    private IStorageGrid storageGrid() {
+        final IGrid current = this.getGrid();
+        return current == null ? null : current.getCache(IStorageGrid.class);
     }
 
     /** The per-player type switches the terminal remembers between openings. */
@@ -511,18 +576,54 @@ public class WcwtInventory extends BaseWirelessInventory
         this.quantumLinked = linked;
     }
 
-    public boolean isQuantumLinked() {
-        return this.quantumLinked;
+    @Override
+    protected appeng.api.storage.IMEInventoryHandler getHandler() {
+        final IMEMonitor<IAEItemStack> monitor = this.grid == null ? null : itemMonitor();
+        return monitor == null ? super.getHandler() : monitor;
+    }
+
+    private long lastQuantumTick = Long.MIN_VALUE;
+    private static final double QUANTUM_IDLE_COST = 22.5;
+
+    public boolean updateQuantumLink(final boolean hasCard) {
+        if (this.owner == null || this.owner.worldObj.isRemote) return true;
+        final IGridNode bound = hasCard || this.quantumLinked
+            ? com.gtnhthing.quantum.WcwtQuantumLink.wirelessNode(this.target)
+            : null;
+        final long freq = hasCard ? com.gtnhthing.quantum.WcwtQuantumLink.frequency(this.singularity.getStackInSlot(0))
+            : 0L;
+        final IGridNode bridge = freq == 0L
+            || (bound == null && !((ToolWirelessTerminal) this.target.getItem()).getEncryptionKey(this.target)
+                .isEmpty()) ? null : com.gtnhthing.quantum.WcwtQuantumLink.resolve(freq, bound);
+        if (bridge == null || this.grid == null || bridge.getGrid() != this.grid.getGrid()) {
+            if (!this.quantumLinked) return true;
+            // A live container cannot transfer its listeners to another network.
+            this.quantumLinked = false;
+            return bound != null && this.grid != null
+                && bound.getGrid() == this.grid.getGrid()
+                && appeng.api.AEApi.instance()
+                    .registries()
+                    .wireless()
+                    .checkRange(this.target, this.owner);
+        }
+        this.quantumLinked = true;
+        final long tick = this.owner.worldObj.getTotalWorldTime();
+        if (tick == this.lastQuantumTick) return true;
+        this.lastQuantumTick = tick;
+        if (((ToolWirelessTerminal) this.target.getItem()).hasInfinityPower(this.target)) return true;
+        quantumTick();
+        if (this.ips.getAECurrentPower(this.target) < QUANTUM_IDLE_COST) return false;
+        this.ips.extractAEPower(this.target, QUANTUM_IDLE_COST);
+        this.owner.inventory.markDirty();
+        return true;
     }
 
     /**
      * AE2WTLib's {@code WTMenuHost.recharge}, once per server tick while the terminal is open: refill
      * the terminal's buffer from the quantum-linked network, never taking the network below half of
-     * its stored power (that is the exact threshold 1.21 uses). 1.7.10 has no per-tick idle drain to
-     * pair this with - a wireless terminal there only spends energy on operations - so the recharge
-     * simply keeps the buffer topped up, which is the behaviour the guide promises.
+     * its capacity. The caller handles the 22.5 AE idle cost separately.
      */
-    public void quantumTick() {
+    private void quantumTick() {
         if (!this.quantumLinked || this.target == null || this.grid == null) {
             return;
         }
@@ -578,6 +679,105 @@ public class WcwtInventory extends BaseWirelessInventory
         }
         this.magnetMode = clamped;
         this.saveMagnet();
+    }
+
+    /** 1.21 AE2WTLib {@code PICK_BLOCK}, default off like the component's {@code getOrDefault(..., false)}. */
+    public boolean isPickBlock() {
+        return this.pickBlock;
+    }
+
+    public void setPickBlock(final boolean enabled) {
+        if (this.pickBlock == enabled) {
+            return;
+        }
+        this.pickBlock = enabled;
+        this.savePickFlags();
+    }
+
+    public boolean isCraftIfMissing() {
+        return this.craftIfMissing;
+    }
+
+    public void setCraftIfMissing(final boolean enabled) {
+        if (this.craftIfMissing == enabled) {
+            return;
+        }
+        this.craftIfMissing = enabled;
+        this.savePickFlags();
+    }
+
+    private void savePickFlags() {
+        final NBTTagCompound root = this.target.getTagCompound();
+        if (root == null) {
+            return;
+        }
+        root.setBoolean(PICK_BLOCK_NBT, this.pickBlock);
+        root.setBoolean(CRAFT_IF_MISSING_NBT, this.craftIfMissing);
+    }
+
+    public boolean isCircuitAlwaysOne() {
+        return this.circuitAlwaysOne;
+    }
+
+    public void setCircuitAlwaysOne(final boolean enabled) {
+        if (this.circuitAlwaysOne == enabled) {
+            return;
+        }
+        this.circuitAlwaysOne = enabled;
+        this.saveEncodingFlags();
+    }
+
+    public boolean isStashAmbiguous() {
+        return this.stashAmbiguous;
+    }
+
+    public void setStashAmbiguous(final boolean enabled) {
+        if (this.stashAmbiguous == enabled) {
+            return;
+        }
+        this.stashAmbiguous = enabled;
+        this.saveEncodingFlags();
+    }
+
+    public boolean isHotIngotToCold() {
+        return this.hotIngotToCold;
+    }
+
+    public void setHotIngotToCold(final boolean enabled) {
+        if (this.hotIngotToCold == enabled) {
+            return;
+        }
+        this.hotIngotToCold = enabled;
+        this.saveEncodingFlags();
+    }
+
+    private void saveEncodingFlags() {
+        final NBTTagCompound root = this.target.getTagCompound();
+        if (root == null) {
+            return;
+        }
+        root.setBoolean(CIRCUIT_ALWAYS_ONE_NBT, this.circuitAlwaysOne);
+        root.setBoolean(STASH_AMBIGUOUS_NBT, this.stashAmbiguous);
+        root.setBoolean(HOT_INGOT_TO_COLD_NBT, this.hotIngotToCold);
+    }
+
+    /** {@code hasKey ? getBoolean : fallback} - a switch that was never written keeps its default. */
+    private static boolean flag(final NBTTagCompound tag, final String key, final boolean fallback) {
+        return tag != null && tag.hasKey(key) ? tag.getBoolean(key) : fallback;
+    }
+
+    // ---- static readers: pick-block runs from the item's NBT, with no terminal open ----
+
+    public static boolean pickBlockOf(final ItemStack terminal) {
+        return terminal != null && terminal.getTagCompound() != null
+            && terminal.getTagCompound()
+                .getBoolean(PICK_BLOCK_NBT);
+    }
+
+    public static boolean craftIfMissingOf(final ItemStack terminal) {
+        return terminal != null && terminal.getTagCompound() != null
+            && terminal.getTagCompound()
+                .getBoolean(CRAFT_IF_MISSING_NBT);
     }
 
     public boolean isMagnetPickupWhitelist() {

@@ -2,10 +2,8 @@ package com.gtnhthing.client.gui;
 
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.inventory.GuiContainer;
@@ -24,6 +22,7 @@ import appeng.api.storage.data.IAEStack;
 import appeng.client.me.ItemRepo;
 import codechicken.lib.gui.GuiDraw;
 import codechicken.nei.ItemsTooltipLineHandler;
+import codechicken.nei.NEIClientUtils;
 import codechicken.nei.PositionedStack;
 import codechicken.nei.recipe.GuiOverlayButton;
 import codechicken.nei.recipe.RecipeHandlerRef;
@@ -62,12 +61,10 @@ public class HammerRecipeButton extends GuiOverlayButton {
 
     /**
      * Which ingredients the hammer would leave behind: the cells the network and the inventory cannot
-     * cover whole, split into missing / missing-but-craftable, plus how much of each is short.
+     * cover whole, with how much of each is short.
      */
     private static final class Preview {
 
-        final Set<Integer> missing = new HashSet<>();
-        final Set<Integer> craftable = new HashSet<>();
         final List<ItemStack> missingItems = new ArrayList<>();
     }
 
@@ -89,13 +86,8 @@ public class HammerRecipeButton extends GuiOverlayButton {
     }
 
     /**
-     * The client-side mirror of the server pull: for every ingredient, is it in the player's
-     * inventory or stored in the network, or missing - and if missing, does the network have a
-     * pattern for it (craftable)?
-     *
-     * <p>
-     * Three mutually exclusive states: filled = no tint, missing but craftable = blue, missing with
-     * nothing to make it = red.
+     * The client-side mirror of the server pull: for every ingredient, how much the player's
+     * inventory and the network can cover, and what is left over.
      */
     private Preview preview() {
         final long now = System.currentTimeMillis();
@@ -119,8 +111,7 @@ public class HammerRecipeButton extends GuiOverlayButton {
         // Stock, spent cell by cell like NEI spends the inventory: two cells of the same ingredient
         // cannot both claim the same stored stack.
         final Map<String, Long> stock = new HashMap<>();
-        for (int index = 0; index < ingredients.size(); index++) {
-            final PositionedStack stack = ingredients.get(index);
+        for (final PositionedStack stack : ingredients) {
             if (stack == null || stack.items == null || stack.items.length == 0) {
                 continue;
             }
@@ -132,11 +123,6 @@ public class HammerRecipeButton extends GuiOverlayButton {
             stock.put(key, available - used);
             if (shortBy <= 0) {
                 continue;
-            }
-            if (isCraftable(stack, repo)) {
-                p.craftable.add(index);
-            } else {
-                p.missing.add(index);
             }
             // Whatever the inventory and the network cannot cover is what the pull leaves behind -
             // and how much of it, not just that it is short.
@@ -176,20 +162,6 @@ public class HammerRecipeButton extends GuiOverlayButton {
         return copy;
     }
 
-    /** True when the network has a pattern for the ingredient, so it can be made on demand. */
-    private static boolean isCraftable(final PositionedStack stack, final ItemRepo repo) {
-        if (repo == null) {
-            return false;
-        }
-        for (int i = 0; i < repo.size(); i++) {
-            final IAEStack<?> entry = repo.getReferenceStack(i);
-            if (entry instanceof IAEItemStack ais && ais.isCraftable() && matchesAny(stack, ais)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
     private static boolean matchesAny(final PositionedStack stack, final IAEItemStack entry) {
         for (final ItemStack variant : stack.items) {
             if (entry.isSameType(variant)) {
@@ -203,16 +175,15 @@ public class HammerRecipeButton extends GuiOverlayButton {
     public List<String> handleTooltip(final List<String> currenttip) {
         currenttip.add(StatCollector.translateToLocal("gui.gtnhthing.nei.hammer.tooltip"));
         final Preview p = preview();
-        if (!p.craftable.isEmpty()) {
-            currenttip
-                .add(EnumChatFormatting.BLUE + StatCollector.translateToLocal("gui.gtnhthing.nei.hammer.craftable"));
-        }
         if (!p.missingItems.isEmpty()) {
-            currenttip.add(EnumChatFormatting.RED + StatCollector.translateToLocal("gui.gtnhthing.nei.hammer.missing"));
-            // NEI's own missing-materials line: the stacks drawn right in the tooltip, counts and all.
-            currenttip.add(
-                GuiDraw.TOOLTIP_HANDLER
-                    + GuiDraw.getTipLineId(new ItemsTooltipLineHandler("", p.missingItems, true, Integer.MAX_VALUE)));
+            // What Ctrl+click does, right where NEI's own overlay buttons state theirs.
+            currenttip.add(StatCollector.translateToLocal("gui.gtnhthing.nei.hammer.ctrl_craft"));
+            // NEI's own missing-materials line, label, colour and icon layout included: the "配方覆盖"
+            // button next to this one builds it the same way, so the two buttons read alike.
+            final ItemsTooltipLineHandler line = ItemsTooltipLineHandler
+                .of(NEIClientUtils.translate("recipe.overlay.missing"), p.missingItems, Integer.MAX_VALUE, 0);
+            line.setLabelColor(EnumChatFormatting.RED);
+            currenttip.add(GuiDraw.TOOLTIP_HANDLER + GuiDraw.getTipLineId(line));
         }
         return currenttip;
     }
@@ -260,8 +231,11 @@ public class HammerRecipeButton extends GuiOverlayButton {
         }
         final List<PositionedStack> ingredients = this.handlerRef.handler
             .getIngredientStacks(this.handlerRef.recipeIndex);
+        // Ctrl+hammer: the same pull, plus a crafting request for every cell it cannot fill.
+        final boolean craftMissing = net.minecraft.client.gui.GuiScreen.isCtrlKeyDown();
         try {
-            com.gtnhthing.network.WcwtNetwork.sendRecipe(NeiHammerTransfer.packIngredients(this.firstGui, ingredients));
+            com.gtnhthing.network.WcwtNetwork
+                .sendRecipe(NeiHammerTransfer.packIngredients(this.firstGui, ingredients), craftMissing);
         } catch (final Exception ignored) {
             // NO-OP - a malformed overlay must never break the screen.
         }

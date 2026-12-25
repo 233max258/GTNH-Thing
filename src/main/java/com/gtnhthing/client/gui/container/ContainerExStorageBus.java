@@ -1,0 +1,260 @@
+// Adapted for GTNH Thing from BM001518/Wtcts-1.7.10 @ 5a0d52b (GPL-3.0).
+package com.gtnhthing.client.gui.container;
+
+import static appeng.util.Platform.isServer;
+import static appeng.util.item.AEFluidStackType.FLUID_STACK_TYPE;
+import static appeng.util.item.AEItemStackType.ITEM_STACK_TYPE;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.Iterator;
+import java.util.List;
+
+import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.entity.player.InventoryPlayer;
+import net.minecraft.inventory.IInventory;
+
+import com.gtnhthing.common.parts.ExBusSlots;
+import com.gtnhthing.common.parts.PartExStorageBus;
+import com.gtnhthing.inventory.gui.BusPrimaryGui;
+import com.gtnhthing.inventory.gui.GuiType;
+
+import appeng.api.config.ActionItems;
+import appeng.api.storage.StorageName;
+import appeng.api.storage.data.AEStackTypeRegistry;
+import appeng.api.storage.data.IAEStack;
+import appeng.api.storage.data.IAEStackType;
+import appeng.api.storage.data.IItemList;
+import appeng.container.PrimaryGui;
+import appeng.container.implementations.ContainerStorageBus;
+import appeng.container.slot.SlotRestrictedInput;
+import appeng.me.storage.MEInventoryHandler;
+import appeng.tile.inventory.IAEStackInventory;
+import appeng.util.IterationCounter;
+import appeng.util.prioitylist.PrecisePriorityList;
+import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
+
+/**
+ * The container behind the ME extended storage bus screen.
+ *
+ * <p>
+ * It is rv3's storage bus container with two differences. The upgrade strip holds eight cards at the 1.21 panel's
+ * coordinates - the parent builds five at the 1.7.10 strip - and the partition sweep works through both views of
+ * the faced inventory: one click fills the grid with the neighbor's items, keeps filling with its fluids once the
+ * items run out, and only then parks the button back at the wrench. The rv3 iterator it replaces is single type
+ * and private, so this carries its own - keyed by player the same way, with a round flag where rv3 keyed its map
+ * by stack type.
+ */
+public class ContainerExStorageBus extends ContainerStorageBus {
+
+    private static final HashMap<EntityPlayer, PartitionIterators> PARTITION_ITERATORS = new HashMap<>();
+
+    private final PartExStorageBus exBus;
+
+    public ContainerExStorageBus(final InventoryPlayer ip, final PartExStorageBus te) {
+        super(ip, te);
+        this.exBus = te;
+        // The parent just reset the mode off its own (always empty) iterator map; this is where a session
+        // that survived the screen being closed and reopened says it is still walking.
+        if (PARTITION_ITERATORS.containsKey(ip.player)) {
+            this.partitionMode = ActionItems.NEXT_PARTITION;
+        }
+    }
+
+    @Override
+    protected void setupConfig() {
+        final IInventory upgrades = this.getUpgradeable()
+            .getInventoryByName("upgrades");
+        for (int i = 0; i < ExBusSlots.UPGRADE_SLOTS; i++) {
+            final SlotRestrictedInput slot = new SlotRestrictedInput(
+                SlotRestrictedInput.PlacableItemType.UPGRADES,
+                upgrades,
+                i,
+                ExBusSlots.UPGRADE_SLOT_X,
+                ExBusSlots.UPGRADE_SLOT_Y + ExBusSlots.SLOT_SIZE * i,
+                this.getInventoryPlayer());
+            // setNotDraggable returns the vanilla Slot, not the restricted one - no chaining.
+            slot.setNotDraggable();
+            // The 1.21 panel art carries its own slot holes; the 1.7.10 card-with-arrow icon would be
+            // stamped over them by AEBaseGui.drawTextureOnSlot, which skips slots whose icon is negative.
+            slot.setIIcon(-1);
+            this.addSlotToContainer(slot);
+        }
+    }
+
+    @Override
+    public int availableUpgrades() {
+        return ExBusSlots.UPGRADE_SLOTS;
+    }
+
+    /** The upgrade strip is already eight slots tall - no room for the network tool panel beside it. */
+    @Override
+    public boolean hasToolbox() {
+        return false;
+    }
+
+    @Override
+    public void receiveSlotStacks(final StorageName invName, final Int2ObjectMap<IAEStack<?>> slotStacks) {
+        super.receiveSlotStacks(invName, slotStacks);
+        // Writing a slot runs the inherited config hook, which only wakes the device; the rebuild itself is
+        // requested here, where the grid actually changed.
+        if (isServer()) {
+            this.exBus.resetExCache();
+        }
+    }
+
+    @Override
+    public void clear() {
+        super.clear();
+        this.exBus.resetExCache();
+    }
+
+    /**
+     * The ore filter screen and the priority editor are entered from this screen and return through the primary gui
+     * handed to them here; AE2's own factory builds that from a {@code GuiBridge} lookup this container cannot
+     * appear in, so without this override both screens could be entered but never left.
+     */
+    @Override
+    public PrimaryGui createPrimaryGui() {
+        return BusPrimaryGui.create(this, GuiType.EX_STORAGE_BUS);
+    }
+
+    private void clearPartitionIterator(final EntityPlayer player) {
+        PARTITION_ITERATORS.remove(player);
+        this.partitionMode = ActionItems.WRENCH;
+    }
+
+    @Override
+    public void partition(final boolean clearIterator) {
+        final EntityPlayer player = this.getInventoryPlayer().player;
+        if (clearIterator) {
+            this.clearPartitionIterator(player);
+            return;
+        }
+
+        final IAEStackInventory inv = this.exBus.getExConfig();
+
+        PartitionIterators state = PARTITION_ITERATORS.get(player);
+        if (state == null) {
+            state = new PartitionIterators(this.partitionTypes());
+            state.it = this.buildIterator(state.types.get(0));
+            state.typeIndex = 1;
+            PARTITION_ITERATORS.put(player, state);
+            this.partitionMode = ActionItems.NEXT_PARTITION;
+        }
+
+        boolean skip = false;
+        for (int x = 0; x < inv.getSizeInventory(); x++) {
+            if (skip) {
+                inv.putAEStackInSlot(x, null);
+                continue;
+            }
+            if (this.isSlotEnabled(x / 9)) {
+                final IAEStack<?> aeis = this.nextPartitionStack(state);
+                if (aeis == null) {
+                    this.clearPartitionIterator(player);
+                    skip = true;
+                    inv.putAEStackInSlot(x, null);
+                    continue;
+                }
+                final IAEStack<?> temp = aeis.copy();
+                temp.setStackSize(1);
+                inv.putAEStackInSlot(x, temp);
+            } else {
+                skip = true;
+                inv.putAEStackInSlot(x, null);
+            }
+        }
+        if (state.it != null && !state.it.hasNext) {
+            this.clearPartitionIterator(player);
+        }
+
+        // The sweep reads the handlers with their partitions stripped; put them back from the new grid.
+        this.exBus.resetExCache();
+        this.detectAndSendChanges();
+    }
+
+    /**
+     * The next stack of the sweep, moving on to the next view the moment one runs dry - the fluid round continues
+     * into the same page as the items, and every further stack type the AE2 build registers (essentia, if Thaumic
+     * Energistics is installed) follows, so no view can overwrite another's slots.
+     */
+    private IAEStack<?> nextPartitionStack(final PartitionIterators state) {
+        while (true) {
+            final IAEStack<?> is = state.it.next();
+            if (is != null) {
+                return is;
+            }
+            if (state.typeIndex >= state.types.size()) {
+                return null;
+            }
+            state.it = this.buildIterator(state.types.get(state.typeIndex++));
+        }
+    }
+
+    /**
+     * The views the sweep walks, in the order the bus should fill the grid: items first, then fluids, then any other
+     * stack type the running AE2 registers. The last part matters for Thaumic Energistics' essentia, which lives in
+     * the same shared config grid and is invisible to the sweep only because nobody used to ask for it.
+     */
+    private List<IAEStackType<?>> partitionTypes() {
+        final List<IAEStackType<?>> types = new ArrayList<>();
+        types.add(ITEM_STACK_TYPE);
+        types.add(FLUID_STACK_TYPE);
+        for (final IAEStackType<?> type : AEStackTypeRegistry.getAllTypes()) {
+            if (type != ITEM_STACK_TYPE && type != FLUID_STACK_TYPE && !types.contains(type)) {
+                types.add(type);
+            }
+        }
+        return types;
+    }
+
+    /**
+     * The view's contents as a plain list: the handler's own partition is stripped first - it is rebuilt from
+     * the grid after the sweep - so the iterator walks everything the neighbor offers.
+     */
+    @SuppressWarnings({ "unchecked", "rawtypes" })
+    private IteratorState buildIterator(final IAEStackType<?> type) {
+        final MEInventoryHandler cellInv = this.exBus.getExHandler(type);
+        if (cellInv == null) {
+            return new IteratorState(Collections.emptyIterator());
+        }
+        cellInv.setPartitionList(new PrecisePriorityList<>(type.createList()));
+        final IItemList list = cellInv.getAvailableItems(type.createList(), IterationCounter.fetchNewId());
+        return new IteratorState(list.iterator());
+    }
+
+    /** rv3's iterator state, private there: a cached {@code hasNext} walked one step at a time. */
+    private static final class IteratorState {
+
+        private final Iterator<IAEStack<?>> it;
+        private boolean hasNext;
+
+        IteratorState(final Iterator<IAEStack<?>> it) {
+            this.it = it;
+            this.hasNext = it.hasNext();
+        }
+
+        IAEStack<?> next() {
+            if (this.hasNext) {
+                final IAEStack<?> is = this.it.next();
+                this.hasNext = this.it.hasNext();
+                return is;
+            }
+            return null;
+        }
+    }
+
+    /** One player's partition sweep: where the walk stands and which views are still to walk. */
+    private static final class PartitionIterators {
+
+        final List<IAEStackType<?>> types;
+        int typeIndex;
+        IteratorState it;
+
+        PartitionIterators(final List<IAEStackType<?>> types) {
+            this.types = types;
+        }
+    }
+}

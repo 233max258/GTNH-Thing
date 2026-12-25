@@ -1,4 +1,9 @@
 item.wcwt.name=Wireless Comprehensive Work Terminal
+item.ex_io_bus.name=ME Extended Import Bus
+item.ex_io_bus.export.name=ME Extended Export Bus
+item.ex_io_bus.storage.name=ME Extended Storage Bus
+gtnhthing.config.buses=ME Extended Buses
+gtnhthing.config.busSpeed=Extended I/O Bus Speed Multiplier
 wcwt.nei.outputsDropped=%d output(s) did not fit the pattern's 3 output slots - add them by hand before encoding
 wcwt.nei.fluidUnknown=%d fluid input(s) did not become fluid stacks - check the pattern before encoding
 gui.gtnhthing.processing_merge.on=Merge materials: on
@@ -101,8 +106,8 @@ gui.gtnhthing.management.expand.off=Pattern management: expand
 
 # NEI's recipe-screen hammer (pulls the materials into the manual 3x3)
 gui.gtnhthing.nei.hammer.tooltip=Pull the materials into the crafting grid
-gui.gtnhthing.nei.hammer.craftable=The network can make these, but holds none
-gui.gtnhthing.nei.hammer.missing=Missing materials
+gui.gtnhthing.nei.hammer.ctrl_craft=Ctrl+left click to request crafting of the missing items
+gui.gtnhthing.nei.hammer.no_pattern=The missing items have no pattern, so nothing can be requested
 
 # Shift+encode: take the last uploaded pattern back
 gui.gtnhthing.upload.undo.done=Took the last uploaded pattern back from %s
@@ -127,6 +132,15 @@ item.wcwt_magnet_card.tip=Magnet upgrade for the Wireless Crafting Terminal
 item.wcwt_quantum_bridge_card.name=Quantum Bridge Card
 item.wcwt_quantum_bridge_card.tip=Allows wireless terminals to connect to a quantum bridge, allowing for unlimited range
 item.wcwt_energy_card.name=Energy Card
+item.wcwt_drive_card.name=Drive Card
+item.wcwt_drive_card.tip=Shows the ME network's drives in the terminal
+gui.wcwt.extended_ui.drive=Drives
+gui.wcwt.drive.search=Search drives
+gui.wcwt.drive.coords=At %s
+gui.wcwt.drive.workbench=Cell Workbench
+gui.wcwt.drive.cell_hint=Right-click to edit this cell
+gui.gtnhthing.drive.bytes=Bytes %s / %s
+gui.gtnhthing.drive.types=Types %s / %s
 
 gui.gtnhthing.settings.title=Wireless Terminal Settings
 gui.gtnhthing.settings.magnet_section=Magnet Settings
@@ -141,7 +155,11 @@ gui.gtnhthing.settings.multiplier_editor=Batch multiplier also applies to the ed
 gui.gtnhthing.settings.auto_workspace=Switch manual workspace when pulling a recipe
 gui.gtnhthing.settings.expand_toolkit=Expand the toolkit in the management area
 gui.gtnhthing.settings.toolkit_hotbars=Show the toolkit hotbars
+gui.gtnhthing.settings.circuit_always_one=Keep the programmer circuit at one
+gui.gtnhthing.settings.stash_ambiguous=Stash the pattern when the match is not unique
+gui.gtnhthing.settings.hot_ingot_to_cold=Encode hot ingots as their cooled ingot
 gui.gtnhthing.settings.back=Back to Terminal
+gui.gtnhthing.pick.craftable=%s is not in the network, but it can be crafted
 
 # 1.21 AE2WTLib magnet filter page
 gui.gtnhthing.magnet.title=Magnet Filter
@@ -155,10 +173,48 @@ gui.gtnhthing.magnet.copy_down=Copy to Insert
 gui.gtnhthing.magnet.switch=Switch Filters
 
 # 1.21 magnet hotkey (default M)
-key.categories.gtnhthing=Wireless Terminal
+key.categories.gtnhthing=GTNH Thing - WCWT
 key.gtnhthing.magnet=Toggle Magnet Card
+key.gtnhthing.open=Open WCWT
 gui.gtnhthing.magnet.hotkey=Magnet Card: %s
 gui.gtnhthing.settings.magnet.off=Off
 gui.gtnhthing.settings.magnet.inv=Pickup to Inventory
 gui.gtnhthing.settings.magnet.me=Pickup to ME
 gui.gtnhthing.settings.magnet.me_no_magnet=Magnet Off, Pickup to ME
+
+itemGroup.pigmeecraft=Pigmee Craft
+tile.pigmee_fumo.name=Pigmee
+tile.pigmee_synthesis_station.name=Pigmee Synthesis Station
+tooltip.pigmee_fumo.1=You thought you were always one little pig,
+tooltip.pigmee_fumo.2=then around the corner was another just as slow and soft.
+tooltip.pigmee_fumo.3=You did not say much, but neither of you feared being alone anymore.
+tooltip.pigmee_fumo.4=May you meet the Pigmee meant for you -- MOAKIEE
+gui.pigmee_synthesis_station.no_storage=No adjacent non-ME storage
+
+gui.pigmee_synthesis_station.crafting_grid=Pigmee Synthesis
+gui.pigmee_synthesis_station.search=Search...
+gtnhthing.config.terminal=Terminal
+gtnhthing.config.terminalMargin=Terminal vertical margin (px)
+gtnhthing.config.neiHistorySide=NEI item history position
+gtnhthing.config.neiHistorySide.left=Left
+gtnhthing.config.neiHistorySide.right=Right
+gtnhthing.config.neiHistorySide.tooltip=Left: below bookmarks. Right: below the item list. Requires NEI item history.
+
+item.vajra_dark_steel.name=Dark Steel Basic Vajra
+item.vajra_iridiosmium.name=Osmiridium Vajra
+item.vajra_naquadria.name=Naquadria Vajra
+vajra.tooltip.charge=Charge: %s / %s EU
+vajra.tooltip.speed=Mining speed: %s (max %s)
+vajra.tooltip.silk_touch=Silk Touch: %s
+vajra.tooltip.fortune=Fortune III: %s
+vajra.tooltip.bedrock=Can break bedrock and unbreakable blocks
+vajra.tooltip.key_hint=Hold [J] to adjust mining speed, [Shift+J] toggles Fortune, [Shift+V] toggles Silk Touch
+vajra.tooltip.tools=Wrench & wire cutter: right click machines/pipes to rotate or connect; sneak + right click to dismantle (IC2/AE2/EIO); right click cables to connect/disconnect
+vajra.message.speed=Mining speed: %s
+vajra.message.fortune=Fortune III: %s
+vajra.state.enabled=§aEnabled
+vajra.state.disabled=§cDisabled
+vajra.message.silk_touch=Silk Touch: %s
+key.vajra.speed=Vajra Key
+key.vajra.mode=Vajra Mode Key
+vajra.rec.scythe.page.0=You have seen this thing in your nightmares. Possessed by its image you have made an exact copy - it feels unreal, this thing does not belong to this world. How much further can you go with your insanity - you don't even know. Every strike tears flesh and sends a pulse of energy bouncing from foe to foe until none are left standing. Like the Void Hoe it was made from, it repairs itself.

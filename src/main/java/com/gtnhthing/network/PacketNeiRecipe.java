@@ -25,19 +25,22 @@ import io.netty.buffer.ByteBuf;
  * prefix and is what {@link PacketWcwtAction} already uses, so both packets now travel the same way.
  *
  * <p>
- * No Ctrl flag: the auto-fill watch it would drive is deliberately not wired up (see
- * {@code NetworkRecipeFiller}). Adding it later means adding a boolean here and a sink there - no
- * change to the packing.
+ * The Ctrl flag is the Ctrl+hammer: the server still pulls what the network has, then asks it to
+ * craft whatever the pull left behind (see {@code ContainerWcwt#fillCraftGridFromRecipe}). The
+ * packing is untouched either way, which is what the reference build's seam was for.
  */
 public class PacketNeiRecipe implements IMessage {
 
     /** Cell index to the accepted variants, in the order the pull tries them. */
     private ItemStack[][] recipe;
+    /** Ctrl+hammer: request the network to craft the cells the pull cannot fill. */
+    private boolean craftMissing;
 
     public PacketNeiRecipe() {}
 
-    public PacketNeiRecipe(final NBTTagCompound packed) {
+    public PacketNeiRecipe(final NBTTagCompound packed, final boolean craftMissing) {
         this.recipe = decode(packed);
+        this.craftMissing = craftMissing;
     }
 
     private static ItemStack[][] decode(final NBTTagCompound packed) {
@@ -66,11 +69,13 @@ public class PacketNeiRecipe implements IMessage {
 
     @Override
     public void fromBytes(final ByteBuf buf) {
+        this.craftMissing = buf.readBoolean();
         this.recipe = decode(ByteBufUtils.readTag(buf));
     }
 
     @Override
     public void toBytes(final ByteBuf buf) {
+        buf.writeBoolean(this.craftMissing);
         final NBTTagCompound packed = new NBTTagCompound();
         if (this.recipe != null) {
             for (int x = 0; x < this.recipe.length && x < 9; x++) {
@@ -105,7 +110,7 @@ public class PacketNeiRecipe implements IMessage {
             if (!(open instanceof ContainerWcwt container)) {
                 return null;
             }
-            container.fillCraftGridFromRecipe(player, message.recipe);
+            container.fillCraftGridFromRecipe(player, message.recipe, message.craftMissing);
             return null;
         }
     }

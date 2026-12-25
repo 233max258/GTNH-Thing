@@ -24,9 +24,9 @@ import cpw.mods.fml.relauncher.SideOnly;
  * <ul>
  * <li><b>Energy</b> - 1.21 {@code Upgrades.getEnergyCardMultiplier()} sums one per card and
  * {@code WirelessTerminalItem} stores {@code 1 + sum}; each card therefore doubles the buffer.</li>
- * <li><b>Quantum bridge</b> - 1.21 lets the terminal link to a quantum bridge; on 1.7.10 the same
- * switch is {@code IWirelessTermHandler.hasInfinityRange}, which AE2's own
- * {@code WirelessRegistry.checkRange} consults.</li>
+ * <li><b>Quantum bridge</b> - 1.21 requires the card for the terminal to link to a quantum bridge,
+ * and the link then reaches that network at any distance; it never widens the range of the normal
+ * wireless access point, so the card alone must not lift the distance check.</li>
  * <li><b>Magnet</b> - pulls dropped items into the linked ME network.</li>
  * </ul>
  *
@@ -40,7 +40,9 @@ public class ItemWcwtCard extends Item {
 
         MAGNET("wcwt_magnet_card", "card_magnet", 1),
         QUANTUM("wcwt_quantum_bridge_card", "card_quantum", 1),
-        ENERGY("wcwt_energy_card", "card_energy", 10);
+        ENERGY("wcwt_energy_card", "card_energy", 10),
+        /** 1.21 WCWT's {@code wcwt:drive_card}: opens the drive panel over the ME network. */
+        DRIVE("wcwt_drive_card", "card_drive", 1);
 
         private final String name;
         private final String texture;

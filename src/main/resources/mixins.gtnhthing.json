@@ -7,7 +7,13 @@
   "overwrites": {
     "conformVisibility": true
   },
+  "package": "com.gtnhthing.coremod.mixin",
   "mixins": [],
-  "client": [],
+  "client": [
+    "EcoWorkstationOverlayMixin",
+    "NeiItemHistoryMixin",
+    "NeiBookmarkHistoryMixin",
+    "NeiStockMixin"
+  ],
   "server": []
 }

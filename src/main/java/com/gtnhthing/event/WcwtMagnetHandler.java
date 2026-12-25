@@ -9,7 +9,6 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.util.AxisAlignedBB;
 import net.minecraftforge.event.entity.player.EntityItemPickupEvent;
 
-import com.glodblock.github.util.Util;
 import com.gtnhthing.inventory.WcwtInventory;
 import com.gtnhthing.item.ItemWcwt;
 
@@ -231,13 +230,13 @@ public final class WcwtMagnetHandler {
     }
 
     /** 1.21's {@code ctHandler.inRange()}: AE2's own wireless range check, card modifiers included. */
-    private static boolean inRange(final ItemStack terminal, final EntityPlayer player) {
+    public static boolean inRange(final ItemStack terminal, final EntityPlayer player) {
         // A quantum-linked terminal ignores range entirely (AE2WTLib's whole point), so the
         // access-point check is only consulted when no bridge resolves.
         if (com.gtnhthing.quantum.WcwtQuantumLink.findGrid(terminal) != null) {
             return true;
         }
-        return Util.getWirelessGrid(terminal) != null && AEApi.instance()
+        return com.gtnhthing.quantum.WcwtQuantumLink.wirelessNode(terminal) != null && AEApi.instance()
             .registries()
             .wireless()
             .checkRange(terminal, player);
@@ -246,7 +245,7 @@ public final class WcwtMagnetHandler {
     private static IMEMonitor<IAEItemStack> itemMonitor(final ItemStack terminal) {
         IGridNode node = com.gtnhthing.quantum.WcwtQuantumLink.findGrid(terminal);
         if (node == null) {
-            node = Util.getWirelessGrid(terminal);
+            node = com.gtnhthing.quantum.WcwtQuantumLink.wirelessNode(terminal);
         }
         if (node == null) {
             return null;
@@ -259,13 +258,19 @@ public final class WcwtMagnetHandler {
         return storage == null ? null : storage.getItemInventory();
     }
 
-    /** Every terminal the player carries - hotbar and main inventory are one array on 1.7.10. */
+    /**
+     * Every terminal the player carries - hotbar and main inventory are one array on 1.7.10, plus the
+     * bauble slots, where the terminal also works once WTCT's bauble support is on.
+     */
     private static List<ItemStack> terminals(final EntityPlayer player) {
         final List<ItemStack> found = new ArrayList<>(1);
         for (final ItemStack stack : player.inventory.mainInventory) {
             if (stack != null && stack.getItem() instanceof ItemWcwt) {
                 found.add(stack);
             }
+        }
+        if (com.gtnhthing.util.BaubleTerminals.available()) {
+            com.gtnhthing.util.BaubleTerminals.collectTerminals(player, found);
         }
         return found;
     }

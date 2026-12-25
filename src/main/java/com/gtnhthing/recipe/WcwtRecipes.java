@@ -3,6 +3,7 @@ package com.gtnhthing.recipe;
 import net.minecraft.init.Blocks;
 import net.minecraft.item.ItemStack;
 import net.minecraftforge.oredict.ShapedOreRecipe;
+import net.minecraftforge.oredict.ShapelessOreRecipe;
 
 import com.gtnhthing.proxy.CommonProxy;
 
@@ -92,6 +93,16 @@ public final class WcwtRecipes {
         if (advancedCard != null && denseCell != null) {
             GameRegistry.addRecipe(
                 new ShapedOreRecipe(new ItemStack(CommonProxy.energyCard), "ab", 'a', denseCell, 'b', advancedCard));
+        }
+        final ItemStack drive = AEApi.instance()
+            .definitions()
+            .blocks()
+            .drive()
+            .maybeStack(1)
+            .orNull();
+        if (advancedCard != null && drive != null) {
+            // 1.21: shapeless {ae2:advanced_card, ae2:drive} -> wcwt:drive_card.
+            GameRegistry.addRecipe(new ShapelessOreRecipe(new ItemStack(CommonProxy.driveCard), advancedCard, drive));
         }
     }
 }

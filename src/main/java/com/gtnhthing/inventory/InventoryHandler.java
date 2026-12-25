@@ -20,6 +20,18 @@ public class InventoryHandler implements IGuiHandler {
 
     public static final int SIDE_MASK = 0x7;
 
+    public static void openGui(EntityPlayer player, World world, net.minecraft.tileentity.TileEntity tile,
+        ForgeDirection face, GuiType type) {
+        if (world.isRemote || tile == null || tile.isInvalid() || tile.getWorldObj() != world) return;
+        player.openGui(
+            com.gtnhthing.GTNHThing.instance,
+            (type.ordinal() << 3) | face.ordinal(),
+            world,
+            tile.xCoord,
+            tile.yCoord,
+            tile.zCoord);
+    }
+
     public static void openGui(EntityPlayer player, World world, int slot, ForgeDirection face, GuiType type) {
         if (world.isRemote) {
             return;

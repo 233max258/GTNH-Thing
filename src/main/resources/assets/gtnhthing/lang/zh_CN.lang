@@ -1,4 +1,9 @@
 item.wcwt.name=无线综合工作终端
+item.ex_io_bus.name=ME扩展输入总线
+item.ex_io_bus.export.name=ME扩展输出总线
+item.ex_io_bus.storage.name=ME扩展存储总线
+gtnhthing.config.buses=ME 扩展总线
+gtnhthing.config.busSpeed=扩展输入输出总线速度倍率
 wcwt.nei.outputsDropped=%d 个产物超出样板 3 个输出格，编码前请手动补上
 wcwt.nei.fluidUnknown=%d 个流体输入未能写成流体，编码前请检查
 gui.gtnhthing.processing_merge.on=合并材料：开
@@ -101,8 +106,8 @@ gui.gtnhthing.management.expand.off=样板管理区：展开
 
 # NEI 配方界面的锤子按钮（把材料从网络拉进手动 3x3）
 gui.gtnhthing.nei.hammer.tooltip=拉取材料到合成格
-gui.gtnhthing.nei.hammer.craftable=网络可合成，但当前没有存货
-gui.gtnhthing.nei.hammer.missing=缺少的材料
+gui.gtnhthing.nei.hammer.ctrl_craft=Ctrl+左键点击来请求合成缺失物品
+gui.gtnhthing.nei.hammer.no_pattern=缺失材料没有可用样板，无法请求合成
 
 # Shift+编码：撤回上次上传的样板
 gui.gtnhthing.upload.undo.done=已从 %s 撤回上次上传的样板
@@ -126,6 +131,15 @@ item.wcwt_magnet_card.tip=无线合成终端的磁铁升级
 item.wcwt_quantum_bridge_card.name=量子桥卡
 item.wcwt_quantum_bridge_card.tip=允许无线终端连接到量子环，连接范围无限制
 item.wcwt_energy_card.name=能源卡
+item.wcwt_drive_card.name=驱动器卡
+item.wcwt_drive_card.tip=在终端里显示 ME 网络的驱动器面板
+gui.wcwt.extended_ui.drive=驱动器
+gui.wcwt.drive.search=搜索驱动器
+gui.wcwt.drive.coords=坐标 %s
+gui.wcwt.drive.workbench=元件工作台
+gui.wcwt.drive.cell_hint=右键编辑此元件
+gui.gtnhthing.drive.bytes=字节 %s / %s
+gui.gtnhthing.drive.types=类型 %s / %s
 
 # 1.21 AE2WTLib 无线终端设置页（左侧齿轮）
 gui.gtnhthing.settings.title=无线终端设置
@@ -141,7 +155,11 @@ gui.gtnhthing.settings.multiplier_editor=样板倍增器同时作用于样板编
 gui.gtnhthing.settings.auto_workspace=拉取配方时自动切换手动工作区
 gui.gtnhthing.settings.expand_toolkit=工具包在管理区位置展开
 gui.gtnhthing.settings.toolkit_hotbars=显示工具包扩展快捷栏
+gui.gtnhthing.settings.circuit_always_one=编程器电路始终为一
+gui.gtnhthing.settings.stash_ambiguous=匹配不唯一时存入缓存区
+gui.gtnhthing.settings.hot_ingot_to_cold=编码时把热锭编成冷却好的锭
 gui.gtnhthing.settings.back=返回终端
+gui.gtnhthing.pick.craftable=%s 不在网络中，但可以合成
 
 # 1.21 AE2WTLib 磁卡过滤页（左侧磁石按钮）
 gui.gtnhthing.magnet.title=磁铁过滤器
@@ -155,10 +173,48 @@ gui.gtnhthing.magnet.copy_down=复制到存入过滤
 gui.gtnhthing.magnet.switch=交换两个过滤
 
 # 1.21 磁卡热键（默认 M）
-key.categories.gtnhthing=无线终端
+key.categories.gtnhthing=GTNH Thing - 无线综合工作终端
 key.gtnhthing.magnet=切换磁卡
+key.gtnhthing.open=打开无线综合工作终端
 gui.gtnhthing.magnet.hotkey=磁卡：%s
 gui.gtnhthing.settings.magnet.off=关
 gui.gtnhthing.settings.magnet.inv=拾取到背包
 gui.gtnhthing.settings.magnet.me=拾取至 ME
 gui.gtnhthing.settings.magnet.me_no_magnet=磁铁关，拾取至 ME
+
+itemGroup.pigmeecraft=猪咪工艺
+tile.pigmee_fumo.name=猪咪
+tile.pigmee_synthesis_station.name=猪咪合成站
+tooltip.pigmee_fumo.1=你以为你总是一个猪，
+tooltip.pigmee_fumo.2=结果转角就遇见另一只同样慢、同样软的小猪。
+tooltip.pigmee_fumo.3=你们没说太多，但都不再害怕孤独。
+tooltip.pigmee_fumo.4=祝你遇见属于自己的猪咪 —— MOAKIEE
+gui.pigmee_synthesis_station.no_storage=未找到相邻的非 ME 存储
+
+gui.pigmee_synthesis_station.crafting_grid=猪咪合成
+gui.pigmee_synthesis_station.search=请输入内容...
+gtnhthing.config.terminal=终端
+gtnhthing.config.terminalMargin=终端上下边距（像素）
+gtnhthing.config.neiHistorySide=NEI 物品历史位置
+gtnhthing.config.neiHistorySide.left=左侧
+gtnhthing.config.neiHistorySide.right=右侧
+gtnhthing.config.neiHistorySide.tooltip=左侧（left）：书签下方；右侧（right）：物品列表下方。需开启 NEI 物品历史。
+
+item.vajra_dark_steel.name=玄钢 基础金刚杵
+item.vajra_iridiosmium.name=铱锇合金 金刚杵
+item.vajra_naquadria.name=超能硅岩 金刚杵
+vajra.tooltip.charge=储能: %s / %s EU
+vajra.tooltip.speed=挖掘速度: %s (最大 %s)
+vajra.tooltip.silk_touch=精准模式: %s
+vajra.tooltip.fortune=时运 III: %s
+vajra.tooltip.bedrock=可破坏基岩与不可破坏方块
+vajra.tooltip.key_hint=手持时按 [J] 调整挖掘速度, [Shift+J] 切换时运, [Shift+V] 切换精准模式
+vajra.tooltip.tools=扳手/剪线钳: 右键机器·管道 = 旋转/连接; 潜行+右键 = 拆卸(IC2/AE2/EIO); 右键线缆 = 连接/断开
+vajra.message.speed=挖掘速度: %s
+vajra.message.fortune=时运 III: %s
+vajra.state.enabled=§a开启
+vajra.state.disabled=§c关闭
+vajra.message.silk_touch=精准模式: %s
+key.vajra.speed=金刚杵按键
+key.vajra.mode=金刚杵模式键
+vajra.rec.scythe.page.0=你曾在噩梦中见过这东西。被它的影像攫住，你造出了一模一样的复制品——它没有实感，不属于这个世界。你的疯狂还能把你带到多远，连你自己都不知道。每一次挥砍都会撕裂血肉，并把一道能量脉冲从敌人身上弹向另一个敌人，直到再没有谁站着。就像制造它的那把虚空锄一样，它会自行修复。

@@ -37,6 +37,19 @@ public final class WcwtNetwork {
         CHANNEL.registerMessage(PacketNeiRecipe.Handler.class, PacketNeiRecipe.class, 1, Side.SERVER);
         // The magnet hotkey has to work with no screen open, so it cannot ride the action packet.
         CHANNEL.registerMessage(PacketMagnetToggle.Handler.class, PacketMagnetToggle.class, 2, Side.SERVER);
+        // Same reason: pick block runs from the world with no terminal open.
+        CHANNEL.registerMessage(PacketWcwtPickBlock.Handler.class, PacketWcwtPickBlock.class, 3, Side.SERVER);
+        // WTCT's open key: the terminal is a bauble, so the key has to work with no screen open.
+        CHANNEL.registerMessage(PacketWcwtOpen.Handler.class, PacketWcwtOpen.class, 4, Side.SERVER);
+        // 1.21's drive panel: the client asks for a snapshot and sends priority/insert actions; the
+        // server answers with the drive list.
+        CHANNEL.registerMessage(PacketDriveAction.Handler.class, PacketDriveAction.class, 5, Side.SERVER);
+        CHANNEL.registerMessage(PacketDriveList.Handler.class, PacketDriveList.class, 6, Side.CLIENT);
+        // 1.21's DriveCellDetailPacket: the workbench drawer's contents for the selected cell.
+        CHANNEL.registerMessage(PacketDriveCell.Handler.class, PacketDriveCell.class, 7, Side.CLIENT);
+        CHANNEL.registerMessage(PacketNeiAccess.Handler.class, PacketNeiAccess.class, 8, Side.SERVER);
+        CHANNEL.registerMessage(PacketNeiStock.Handler.class, PacketNeiStock.class, 9, Side.SERVER);
+        CHANNEL.registerMessage(PacketNeiStock.Receiver.class, PacketNeiStock.Reply.class, 10, Side.CLIENT);
         // The other direction only: provider positions live on the server, so the client asks and the
         // answer comes back here (1.21's highlight button needs AE2's block highlighter on the client).
     }
@@ -54,8 +67,27 @@ public final class WcwtNetwork {
         CHANNEL.sendToServer(new PacketMagnetToggle());
     }
 
-    /** NEI's hammer: hand the packed recipe to the server, which pulls it into the manual 3x3. */
-    public static void sendRecipe(final net.minecraft.nbt.NBTTagCompound packed) {
-        CHANNEL.sendToServer(new PacketNeiRecipe(packed));
+    /** WTCT's open key: the terminal may be worn in a bauble slot instead of held. */
+    public static void sendOpenTerminal() {
+        CHANNEL.sendToServer(new PacketWcwtOpen());
+    }
+
+    /**
+     * 1.21's {@code WcwtPickBlockPacket}: the block the player middle-clicked is not in their
+     * inventory, so the server may pull it out of the network into the hotbar.
+     */
+    public static void sendPickBlock(final net.minecraft.item.ItemStack stack) {
+        CHANNEL.sendToServer(new PacketWcwtPickBlock(stack));
+    }
+
+    /**
+     * NEI's hammer: hand the packed recipe to the server, which pulls it into the manual 3x3.
+     * {@code craftMissing} is the Ctrl+hammer - the cells the pull leaves empty are then requested
+     * from the network's crafting grid.
+     */
+    public static void sendRecipe(final net.minecraft.nbt.NBTTagCompound packed, final boolean craftMissing) {
+        org.apache.logging.log4j.LogManager.getLogger("GTNHThing/WCWT")
+            .info("[WCWT] hammer click sent, craftMissing={}", craftMissing);
+        CHANNEL.sendToServer(new PacketNeiRecipe(packed, craftMissing));
     }
 }

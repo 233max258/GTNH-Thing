@@ -32,8 +32,8 @@ import com.gtnhthing.container.ContainerWcwt;
  * line; the panel ends {@code SETTINGS_BOTTOM_PAD = 8} below the last row. That is
  * {@code resizeToContent}: the height is whatever the rows come to, which is why the JSON's 201 is
  * only a placeholder.</li>
- * <li>Three sections in 1.21's order - the three AE2WTLib switches, the magnet pair, then the five
- * client-only options.</li>
+ * <li>Three sections in 1.21's order - the three AE2WTLib switches, the magnet pair, then the
+ * client-only options; WTCT's three encoding switches follow them in the last section.</li>
  * </ul>
  *
  * <p>
@@ -95,7 +95,7 @@ public class GuiWcwtSettings extends GuiScreen {
     private static final int TEXT_COLOR = 0x413F54;
     private static final int MUTED_TEXT_COLOR = 0x878FA5;
 
-    // ---- the ten rows, in layoutSettings' order ----------------------------------------------
+    // ---- the thirteen rows, in layoutSettings' order -----------------------------------------
     private static final int ROW_PICK_BLOCK = 0;
     private static final int ROW_CRAFT_IF_MISSING = 1;
     private static final int ROW_RESTOCK = 2;
@@ -106,7 +106,10 @@ public class GuiWcwtSettings extends GuiScreen {
     private static final int ROW_AUTO_WORKSPACE = 7;
     private static final int ROW_EXPAND_TOOLKIT = 8;
     private static final int ROW_TOOLKIT_HOTBARS = 9;
-    private static final int ROWS = 10;
+    private static final int ROW_CIRCUIT_ALWAYS_ONE = 10;
+    private static final int ROW_STASH_AMBIGUOUS = 11;
+    private static final int ROW_HOT_INGOT_TO_COLD = 12;
+    private static final int ROWS = 13;
     /** {@code layoutSettings}: the section headers sit before these two rows. */
     private static final int MAGNET_SECTION_START = ROW_MAGNET;
     private static final int OTHER_SECTION_START = ROW_UPLOAD_FALLBACK;
@@ -115,7 +118,9 @@ public class GuiWcwtSettings extends GuiScreen {
         "gui.gtnhthing.settings.craft_if_missing", "gui.gtnhthing.settings.restock", "gui.gtnhthing.settings.magnet",
         "gui.gtnhthing.settings.pickup_to_me", "gui.gtnhthing.settings.upload_fallback",
         "gui.gtnhthing.settings.multiplier_editor", "gui.gtnhthing.settings.auto_workspace",
-        "gui.gtnhthing.settings.expand_toolkit", "gui.gtnhthing.settings.toolkit_hotbars" };
+        "gui.gtnhthing.settings.expand_toolkit", "gui.gtnhthing.settings.toolkit_hotbars",
+        "gui.gtnhthing.settings.circuit_always_one", "gui.gtnhthing.settings.stash_ambiguous",
+        "gui.gtnhthing.settings.hot_ingot_to_cold" };
 
     private final GuiWcwt parent;
     private final ContainerWcwt container;
@@ -364,15 +369,19 @@ public class GuiWcwtSettings extends GuiScreen {
      *
      * <p>
      * The magnet pair is live only while a magnet card is in the terminal
-     * ({@code refreshMagnetSettingsAvailability}). The restock switch is always live. Of the five
-     * client options only the multiplier one has behaviour behind it here, so the other four keep
-     * 1.21's disabled look instead of pretending to switch something off.
+     * ({@code refreshMagnetSettingsAvailability}). Pick block is always live and gates craft-if-missing
+     * exactly as 1.21 does ({@code craftIfMissing.active = pickBlock.isSelected()}). The restock
+     * switch is always live. Of the five client options only the multiplier one has behaviour behind
+     * it here, so the other four keep 1.21's disabled look instead of pretending to switch something
+     * off.
      */
     private boolean active(final int row) {
         final boolean magnetCard = this.container != null && this.container.hasMagnetCard();
         return switch (row) {
-            case ROW_RESTOCK, ROW_MULTIPLIER_EDITOR -> true;
+            case ROW_PICK_BLOCK, ROW_RESTOCK, ROW_MULTIPLIER_EDITOR -> true;
+            case ROW_CRAFT_IF_MISSING -> this.container != null && this.container.pickBlockEnabled();
             case ROW_MAGNET, ROW_PICKUP_TO_ME -> magnetCard;
+            case ROW_CIRCUIT_ALWAYS_ONE, ROW_STASH_AMBIGUOUS, ROW_HOT_INGOT_TO_COLD -> true;
             default -> false;
         };
     }
@@ -383,11 +392,16 @@ public class GuiWcwtSettings extends GuiScreen {
         }
         final int mode = this.container.magnetMode();
         return switch (row) {
+            case ROW_PICK_BLOCK -> this.container.pickBlockEnabled();
+            case ROW_CRAFT_IF_MISSING -> this.container.craftIfMissingEnabled();
             case ROW_RESTOCK -> this.container.restockEnabled();
             // MagnetMode's two bits, straight from 1.21: bit 0 is the magnet, bit 1 is "to ME".
             case ROW_MAGNET -> (mode & 1) != 0;
             case ROW_PICKUP_TO_ME -> (mode & 2) != 0;
             case ROW_MULTIPLIER_EDITOR -> WcwtClientConfig.patternMultiplierApplyToEditorProcessing();
+            case ROW_CIRCUIT_ALWAYS_ONE -> this.container.circuitAlwaysOne();
+            case ROW_STASH_AMBIGUOUS -> this.container.stashAmbiguousUpload();
+            case ROW_HOT_INGOT_TO_COLD -> this.container.hotIngotToCold();
             default -> false;
         };
     }
@@ -395,9 +409,10 @@ public class GuiWcwtSettings extends GuiScreen {
     /**
      * The switches that are live, and who owns them: the two terminal ones belong to AE2FC's
      * {@code BaseWirelessInventory}, so the page only sends the change and the server writes it into
-     * the terminal item - the item the player carries stays the single source of truth. The
-     * multiplier option is client-only on 1.21 as well, so it is written to the local config file and
-     * rides along with the multiplier packet.
+     * the terminal item - the item the player carries stays the single source of truth; pick block
+     * and craft-if-missing are written there too, which is what lets the world-side pick-block
+     * handler read them with no container open. The multiplier option is client-only on 1.21 as
+     * well, so it is written to the local config file and rides along with the multiplier packet.
      */
     private void toggle(final int row) {
         if (row == ROW_MULTIPLIER_EDITOR) {
@@ -409,6 +424,16 @@ public class GuiWcwtSettings extends GuiScreen {
             return;
         }
         switch (row) {
+            case ROW_PICK_BLOCK -> {
+                final boolean on = !this.container.pickBlockEnabled();
+                com.gtnhthing.network.WcwtNetwork.send("Settings.PickBlock", on ? 1 : 0);
+                this.container.setPickBlockEnabled(on);
+            }
+            case ROW_CRAFT_IF_MISSING -> {
+                final boolean on = !this.container.craftIfMissingEnabled();
+                com.gtnhthing.network.WcwtNetwork.send("Settings.CraftIfMissing", on ? 1 : 0);
+                this.container.setCraftIfMissingEnabled(on);
+            }
             case ROW_RESTOCK -> {
                 final boolean on = !this.container.restockEnabled();
                 com.gtnhthing.network.WcwtNetwork.send("Settings.Restock", on ? 1 : 0);
@@ -427,6 +452,21 @@ public class GuiWcwtSettings extends GuiScreen {
                 final int next = this.container.magnetMode() ^ 2;
                 com.gtnhthing.network.WcwtNetwork.send("Settings.Magnet", next);
                 this.container.setMagnetMode(next);
+            }
+            case ROW_CIRCUIT_ALWAYS_ONE -> {
+                final boolean on = !this.container.circuitAlwaysOne();
+                com.gtnhthing.network.WcwtNetwork.send("Settings.CircuitAlwaysOne", on ? 1 : 0);
+                this.container.setCircuitAlwaysOne(on);
+            }
+            case ROW_STASH_AMBIGUOUS -> {
+                final boolean on = !this.container.stashAmbiguousUpload();
+                com.gtnhthing.network.WcwtNetwork.send("Settings.StashAmbiguous", on ? 1 : 0);
+                this.container.setStashAmbiguousUpload(on);
+            }
+            case ROW_HOT_INGOT_TO_COLD -> {
+                final boolean on = !this.container.hotIngotToCold();
+                com.gtnhthing.network.WcwtNetwork.send("Settings.HotIngotToCold", on ? 1 : 0);
+                this.container.setHotIngotToCold(on);
             }
             default -> {}
         }

@@ -1,27 +1,44 @@
 package com.gtnhthing.integration;
 
+import static codechicken.nei.guihook.GuiContainerManager.drawItem;
+
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Gui;
 import net.minecraft.client.gui.inventory.GuiContainer;
+import net.minecraft.client.gui.inventory.GuiCrafting;
 import net.minecraft.client.resources.I18n;
+import net.minecraft.inventory.Slot;
 import net.minecraft.item.ItemStack;
 import net.minecraft.util.ChatComponentText;
 import net.minecraft.util.EnumChatFormatting;
+import net.minecraftforge.fluids.FluidStack;
 
+import org.lwjgl.opengl.GL11;
+
+import com.glodblock.github.common.item.ItemFluidDrop;
 import com.gtnhthing.client.gui.GuiWcwt;
 
+import appeng.api.AEApi;
+import appeng.api.config.FuzzyMode;
 import appeng.api.storage.data.IAEFluidStack;
+import appeng.api.storage.data.IAEItemStack;
 import appeng.api.storage.data.IAEStack;
+import appeng.api.storage.data.IItemList;
 import appeng.client.gui.slots.VirtualMEPatternSlot;
+import appeng.client.me.ItemRepo;
 import appeng.integration.modules.NEIHelpers.NEIAETerminalBookmarkContainerHandler;
+import appeng.util.item.AEItemStack;
 import codechicken.nei.BookmarkContainerInfo;
+import codechicken.nei.NEIClientUtils;
 import codechicken.nei.PositionedStack;
 import codechicken.nei.api.API;
 import codechicken.nei.api.IOverlayHandler;
@@ -29,6 +46,7 @@ import codechicken.nei.recipe.GuiCraftingRecipe;
 import codechicken.nei.recipe.GuiOverlayButton;
 import codechicken.nei.recipe.GuiUsageRecipe;
 import codechicken.nei.recipe.IRecipeHandler;
+import codechicken.nei.recipe.StackInfo;
 
 /**
  * Teaches NEI how to drop a recipe into the WCWT's encoding area.
@@ -57,9 +75,9 @@ import codechicken.nei.recipe.IRecipeHandler;
  * Which half gets filled follows the terminal's own mode, exactly like the screen: crafting writes a
  * 3x3 shape and lets AE2 derive the result from it, processing writes a flat input list plus the
  * recipe's outputs. Nothing is consumed - encoding a pattern only records which items go in, and a
- * phantom slot stores a ghost stack. That is also why {@link #presenceOverlay} reports every
- * ingredient as available: NEI's default implementation scans the player's inventory and would grey
- * the button out for a recipe the ME network can supply.
+ * phantom slot stores a ghost stack. That is also why {@link #presenceOverlay} answers from the ME
+ * network rather than from the player's pockets: NEI's default implementation scans the inventory and
+ * would grey the button out for a recipe the network can supply.
  */
 public final class NeiIntegration implements IOverlayHandler {
 
@@ -83,6 +101,14 @@ public final class NeiIntegration implements IOverlayHandler {
     /** Cached {@code GTUtility.getFluidFromDisplayStack}; packs without GT never resolve it. */
     private static Method fluidFromDisplay;
     private static boolean fluidLookupFailed;
+
+    /** programmablehatches 的编程工具箱 MK.II：成品包里带 reobf 前缀，开发环境没有。 */
+    private static final String[] PROGHATCHES_PACKAGES = { "reobf.proghatches", "proghatches" };
+    private static boolean toolkitResolved;
+    private static boolean toolkitPresent;
+    private static Method toolkitHolding;
+    private static Field toolkitMode;
+    private static Method circuitWrap;
 
     /**
      * Registers the crafting handler. Safe to call before GT has built its machine categories;
@@ -267,10 +293,14 @@ public final class NeiIntegration implements IOverlayHandler {
             clear(outputs, outputs == null ? 0 : outputs.length);
         }
 
-        final List<PositionedStack> ingredients = handler.getIngredientStacks(recipeIndex);
+        List<PositionedStack> ingredients = handler.getIngredientStacks(recipeIndex);
         if (ingredients.isEmpty()) {
             LOG.info("[WCWT] NEI fill: recipe {} has no ingredients", recipeIndex);
             return;
+        }
+        // 机器配方才可能带“不消耗”输入；工作台配方要保持原形状，不能被改写。
+        if (!crafting) {
+            ingredients = programmingToolkit(ingredients);
         }
 
         final StringBuilder written = new StringBuilder();
@@ -373,6 +403,107 @@ public final class NeiIntegration implements IOverlayHandler {
             slots[slotIndex].handleMouseClicked(single, false, 0);
             append(written, slotIndex, single);
         }
+    }
+
+    /**
+     * programmablehatches 的编程工具箱 MK.II，照搬本体行为。
+     *
+     * <p>
+     * 本体里这段逻辑是插在 NEE 的 {@code GregTech5RecipeProcessor} 上的 mixin：携带工具箱（模式
+     * 1/2）时，配方中数量为 0（GT 的“不消耗”标记）的输入换成
+     * {@code ItemProgrammingCircuit.wrap(...)}，模式 2 在没有这类输入时补一个空电路，转换后的电路
+     * 排在普通输入前面。本模组的填充直接驱动虚拟槽、不经过 NEE，所以这些输入会被写成 x1，机器随后
+     * 要求消耗一颗模具或电路，样板静默卡住。
+     *
+     * <p>
+     * 该模组是软依赖：类名在成品包里带 {@code reobf.} 前缀，解析不到时整段跳过，行为退回原样。
+     */
+    private static List<PositionedStack> programmingToolkit(final List<PositionedStack> ingredients) {
+        if (!resolveToolkit()) {
+            return ingredients;
+        }
+        try {
+            if (!(Boolean) toolkitHolding.invoke(null)) {
+                return ingredients;
+            }
+            final int mode = toolkitMode.getInt(null);
+            if (mode == 0 || mode == 3) {
+                // 0 是禁用，3 是清除模式（右键接口清电路），都不改写配方。
+                return ingredients;
+            }
+            final List<PositionedStack> circuits = new ArrayList<>();
+            final List<PositionedStack> ordinary = new ArrayList<>(ingredients.size());
+            for (final PositionedStack stack : ingredients) {
+                if (!notConsumed(stack)) {
+                    ordinary.add(stack);
+                    continue;
+                }
+                circuits
+                    .add(new PositionedStack((ItemStack) circuitWrap.invoke(null, stack.item), stack.relx, stack.rely));
+            }
+            if (circuits.isEmpty() && mode == 2) {
+                circuits.add(new PositionedStack((ItemStack) circuitWrap.invoke(null, new Object[] { null }), 0, 0));
+            }
+            if (circuits.isEmpty()) {
+                return ingredients;
+            }
+            final List<PositionedStack> rewritten = new ArrayList<>(circuits.size() + ordinary.size());
+            rewritten.addAll(circuits);
+            rewritten.addAll(ordinary);
+            LOG.info(
+                "[WCWT] NEI fill: programming toolkit mode {} -> {} circuit(s), {} ordinary input(s)",
+                mode,
+                circuits.size(),
+                ordinary.size());
+            return rewritten;
+        } catch (final ReflectiveOperationException | RuntimeException e) {
+            LOG.warn("[WCWT] NEI fill: programming toolkit unavailable: {}", e.toString());
+            toolkitPresent = false;
+            return ingredients;
+        }
+    }
+
+    /**
+     * “不消耗”输入：GT 的 {@code FixedPositionedStack} 把配方真实数量放在 {@code realStackSize}
+     * （它的 {@code item.stackSize} 可能被强制成 1 只用于显示），0 就是 NC 标记；普通 NEI 栈没有
+     * 这个字段，直接看数量。
+     */
+    private static boolean notConsumed(final PositionedStack stack) {
+        if (stack == null || stack.item == null) {
+            return false;
+        }
+        try {
+            final Field field = stack.getClass()
+                .getField("realStackSize");
+            if (field.getType() == int.class) {
+                return field.getInt(stack) <= 0;
+            }
+        } catch (final ReflectiveOperationException | RuntimeException ignored) {
+            // 普通 NEI 栈没有 realStackSize。
+        }
+        return stack.item.stackSize <= 0;
+    }
+
+    private static boolean resolveToolkit() {
+        if (toolkitResolved) {
+            return toolkitPresent;
+        }
+        toolkitResolved = true;
+        for (final String pkg : PROGHATCHES_PACKAGES) {
+            try {
+                final Class<?> toolkit = Class.forName(pkg + ".item.ItemProgrammingToolkit");
+                final Class<?> circuit = Class.forName(pkg + ".item.ItemProgrammingCircuit");
+                toolkitHolding = toolkit.getMethod("holding");
+                toolkitMode = toolkit.getField("mode");
+                circuitWrap = circuit.getMethod("wrap", ItemStack.class);
+                toolkitPresent = true;
+                return true;
+            } catch (final ReflectiveOperationException | LinkageError ignored) {
+                // 软依赖：换下一个类名前缀。
+            }
+        }
+        LOG.info("[WCWT] NEI fill: programming toolkit MK.II not installed");
+        return false;
     }
 
     /**
@@ -587,19 +718,264 @@ public final class NeiIntegration implements IOverlayHandler {
         return gui instanceof GuiWcwt;
     }
 
-    /** A shaped/vanilla recipe reports {@code "crafting"}; every machine category reports its own. */
+    /**
+     * A shaped/vanilla recipe reports {@code "crafting"} and draws its page from
+     * {@link GuiCrafting}; AE2's facade handler reports {@code "AEFacadeCrafting"} but is still a 3x3
+     * crafting-table recipe (four cable anchors around the texture block, four facades out). The
+     * page's own GUI is the reliable signal: deciding by the ident string alone wrote that grid into
+     * the processing layout, which is the "facade became a processing pattern" report.
+     */
     private static boolean isCraftingRecipe(final IRecipeHandler handler) {
         final String ident = handler.getOverlayIdentifier();
-        return ident == null || "crafting".equals(ident);
+        if (ident == null || "crafting".equals(ident) || "crafting2x2".equals(ident)) {
+            return true;
+        }
+        final Class<? extends GuiContainer> page = handler instanceof codechicken.nei.recipe.TemplateRecipeHandler template
+            ? template.getGuiClass()
+            : null;
+        return page != null && GuiCrafting.class.isAssignableFrom(page);
     }
 
+    /**
+     * NEI 配方页的槽位标记：红=缺、绿=有、蓝=可合成（右上角再画已编码样板角标）。
+     *
+     * <p>
+     * 照搬 AE2Things 1.7.10 的 {@code MixinIOverlayHandler.presenceOverlay}：先用玩家背包里能拿的
+     * 槽位按格扣减；不够的部分查 ME 网络的 {@code ItemRepo.list}。网络库存用一张共享账本
+     * ({@code stock}) 逐格扣减，所以同一份库存不会被相邻格子重复计算；流体先用
+     * ECO 液槽或 NEI 识别，按原生流体和 AE2FC 流体滴匹配，同一库存只计一次。精确命中（或物品的模糊
+     * 命中）后，条目自身的 {@code isCraftable()} 决定该格是否可合成：库存不够但可合成时画蓝底，
+     * 并在右上角画已编码样板图标（{@link CraftableOverlayState}）。
+     *
+     * <p>
+     * ECO 工作站的 NEI 页面不走 {@code RecipeInfo}（它的 handler 覆写了 overlay 解析），由
+     * {@code com.gtnhthing.coremod.mixin.EcoWorkstationOverlayMixin} 在 GUI 是本终端时直接调到这里。
+     */
     @Override
-    public List<GuiOverlayButton.ItemOverlayState> presenceOverlay(final GuiContainer gui, final IRecipeHandler handler,
+    public List<GuiOverlayButton.ItemOverlayState> presenceOverlay(final GuiContainer gui, final IRecipeHandler recipe,
         final int recipeIndex) {
         final List<GuiOverlayButton.ItemOverlayState> states = new ArrayList<>();
-        for (final PositionedStack stack : handler.getIngredientStacks(recipeIndex)) {
-            states.add(new GuiOverlayButton.ItemOverlayState(stack, true));
+        final List<PositionedStack> ingredients = recipe.getIngredientStacks(recipeIndex);
+        final IItemList<IAEStack<?>> list = gui instanceof GuiWcwt wcwt ? repoContents(wcwt.itemRepo()) : null;
+        final List<ItemStack> invStacks = new ArrayList<>();
+        if (gui.inventorySlots != null && gui.inventorySlots.inventorySlots != null
+            && gui.mc != null
+            && gui.mc.thePlayer != null) {
+            for (final Slot slot : gui.inventorySlots.inventorySlots) {
+                final ItemStack stack = slot == null ? null : slot.getStack();
+                if (stack != null && stack.stackSize > 0
+                    && slot.isItemValid(stack)
+                    && slot.canTakeStack(gui.mc.thePlayer)) {
+                    invStacks.add(stack.copy());
+                }
+            }
+        }
+        final Map<IAEStack<?>, Long> stock = new HashMap<>();
+        for (final PositionedStack stack : ingredients) {
+            if (stack == null || stack.items == null || stack.items.length == 0 || stack.items[0] == null) {
+                states.add(new GuiOverlayButton.ItemOverlayState(stack, false));
+                continue;
+            }
+            final ItemStack shown = stack.item == null ? stack.items[0] : stack.item;
+            final FluidStack fs = ingredientFluid(stack, shown);
+            if (fs != null && fs.getFluid() != null) {
+                final IAEFluidStack fluid = appeng.util.item.AEFluidStack.create(fs);
+                final IAEStack<?> nativeEntry = list == null ? null : list.findPrecise(fluid);
+                final IAEItemStack drop = list == null ? null : ItemFluidDrop.newAeStack(fs);
+                final IAEStack<?> legacy = drop == null ? null : list.findPrecise(drop);
+                // Both representations may describe the same stored mB. Never add them together.
+                final long available = Math.max(
+                    nativeEntry == null ? 0L : nativeEntry.getStackSize(),
+                    legacy == null ? 0L : legacy.getStackSize());
+                final long remaining = stock.computeIfAbsent(fluid, ignored -> Math.max(0L, available));
+                final long required = Math.max(1, fs.amount);
+                stock.put(fluid, Math.max(0L, remaining - required));
+                states.add(
+                    new CraftableOverlayState(
+                        stack,
+                        remaining >= required,
+                        (nativeEntry != null && nativeEntry.isCraftable())
+                            || (legacy != null && legacy.isCraftable())));
+                continue;
+            }
+            final int needed = Math.max(1, stack.items[0].stackSize);
+            int filled = 0;
+            for (final ItemStack is : invStacks) {
+                if (is.stackSize > 0 && stack.contains(is)) {
+                    filled = Math.min(needed, is.stackSize);
+                    is.stackSize -= filled;
+                    break;
+                }
+            }
+            if (filled >= needed) {
+                states.add(new GuiOverlayButton.ItemOverlayState(stack, true));
+                continue;
+            }
+            if (list == null) {
+                states.add(new GuiOverlayButton.ItemOverlayState(stack, false));
+                continue;
+            }
+            boolean isCraftable = false;
+            final IAEItemStack item = AEItemStack.create(shown);
+            final List<IAEStack<?>> candidates = new ArrayList<>();
+            final IAEStack<?> precise = list.findPrecise(item);
+            if (precise != null) {
+                candidates.add(precise);
+                // 仅可合成而库存为 0 的条目是“能合成”而不是“有货”，不能因此把格子标绿。
+                isCraftable = precise.isCraftable();
+            } else {
+                for (final IAEStack<?> is : list.findFuzzy(item, FuzzyMode.IGNORE_ALL)) {
+                    if (is instanceof IAEItemStack ais && ais.getStackSize() > 0
+                        && stack.contains(ais.getItemStack())) {
+                        candidates.add(is);
+                        if (is.isCraftable()) {
+                            isCraftable = true;
+                        }
+                    }
+                }
+            }
+            for (final IAEStack<?> candidate : candidates) {
+                if (filled >= needed) {
+                    break;
+                }
+                final long left = stock.computeIfAbsent(candidate, entry -> Math.max(0L, entry.getStackSize()));
+                final long taken = Math.min(needed - filled, left);
+                stock.put(candidate, left - taken);
+                filled += taken;
+            }
+            states.add(new CraftableOverlayState(stack, filled >= needed, isCraftable));
         }
         return states;
+    }
+
+    private static Method tankFluid;
+    private static boolean tankResolved;
+
+    private static FluidStack ingredientFluid(final PositionedStack stack, final ItemStack shown) {
+        // ECO's tank holds the recipe quantity separately from its rotating display stack.
+        if (stack.getClass()
+            .getName()
+            .equals("cn.dancingsnow.neoecoae.compat.nei.WorkstationTankStack")) {
+            try {
+                if (!tankResolved) {
+                    tankResolved = true;
+                    final Method method = stack.getClass()
+                        .getDeclaredMethod("fluid");
+                    method.setAccessible(true);
+                    tankFluid = method;
+                }
+                if (tankFluid != null && tankFluid.invoke(stack) instanceof FluidStack fluid) return fluid;
+            } catch (ReflectiveOperationException | SecurityException e) {
+                tankFluid = null;
+                LOG.warn("[WCWT] ECO tank fallback to NEI: {}", e.toString());
+            }
+        }
+        return ItemFluidDrop.isFluidStack(shown) ? ItemFluidDrop.getFluidStack(shown) : StackInfo.getFluid(shown);
+    }
+
+    public static boolean isCraftableInput(final IItemList<IAEStack<?>> list, final IAEStack<?> key) {
+        final IAEStack<?> exact = list.findPrecise(key);
+        if (exact != null && exact.isCraftable()) return true;
+        final IAEStack<?> alternate;
+        if (key instanceof IAEFluidStack fluid) {
+            alternate = ItemFluidDrop.newAeStack(fluid);
+        } else if (key instanceof IAEItemStack item && ItemFluidDrop.isFluidStack(item)) {
+            alternate = ItemFluidDrop.getAeFluidStack(item);
+        } else {
+            return false;
+        }
+        final IAEStack<?> entry = alternate == null ? null : list.findPrecise(alternate);
+        return entry != null && entry.isCraftable();
+    }
+
+    /** 供 ECO 的 {@code WorkstationPatternOverlay} mixin 在本终端上接管标记。 */
+    public static List<GuiOverlayButton.ItemOverlayState> presenceFor(final GuiContainer gui,
+        final IRecipeHandler handler, final int recipeIndex) {
+        if (!ecoPresenceLogged) {
+            ecoPresenceLogged = true;
+            LOG.info("[WCWT] NEI presence: ECO workstation markers routed to WCWT handler");
+        }
+        return HANDLER.presenceOverlay(gui, handler, recipeIndex);
+    }
+
+    private static boolean ecoPresenceLogged;
+
+    /** {@code ItemRepo.list}（私有字段，未过滤的完整网络库存）。 */
+    static IItemList<IAEStack<?>> repoContents(final ItemRepo repo) {
+        if (repo == null) {
+            return null;
+        }
+        if (!repoListResolved) {
+            repoListResolved = true;
+            try {
+                repoListField = ItemRepo.class.getDeclaredField("list");
+                repoListField.setAccessible(true);
+            } catch (final NoSuchFieldException e) {
+                LOG.warn("[WCWT] NEI presence: ItemRepo.list unavailable: {}", e.toString());
+            }
+        }
+        if (repoListField == null) {
+            return null;
+        }
+        try {
+            if (repoListField.get(repo) instanceof IItemList<?>items) {
+                @SuppressWarnings("unchecked")
+                final IItemList<IAEStack<?>> typed = (IItemList<IAEStack<?>>) items;
+                return typed;
+            }
+        } catch (final IllegalAccessException ignored) {
+            // Treated like a missing field: fall back to the inventory-only markers.
+        }
+        return null;
+    }
+
+    private static Field repoListField;
+    private static boolean repoListResolved;
+
+    /**
+     * 照搬 AE2Things 的 {@code AEItemOverlayState}：NEI 只认识“有/缺”，可合成但库存不够时把红框
+     * 换成蓝底 {@code 0x400000FF}，并在右上角画已编码样板图标（0.4 缩放、z+200）。
+     */
+    private static final class CraftableOverlayState extends GuiOverlayButton.ItemOverlayState {
+
+        private static final int CRAFTABLE_OVERLAY_COLOR = 0x400000FF;
+        private static final ItemStack PATTERN = AEApi.instance()
+            .definitions()
+            .items()
+            .encodedPattern()
+            .maybeStack(1)
+            .orNull();
+
+        private final boolean isCraftable;
+
+        CraftableOverlayState(final PositionedStack slot, final boolean present, final boolean isCraftable) {
+            super(slot, present);
+            this.isCraftable = isCraftable;
+        }
+
+        @Override
+        public void draw(final GuiOverlayButton.ItemOverlayFormat format) {
+            if (this.isCraftable && !this.isPresent) {
+                NEIClientUtils.gl2DRenderContext(
+                    () -> Gui.drawRect(
+                        this.slot.relx,
+                        this.slot.rely,
+                        this.slot.relx + 16,
+                        this.slot.rely + 16,
+                        CRAFTABLE_OVERLAY_COLOR));
+            } else {
+                super.draw(format);
+            }
+            if (this.isCraftable) {
+                GL11.glDisable(GL11.GL_LIGHTING);
+                GL11.glPushMatrix();
+                GL11.glTranslatef(0, 0, 200f);
+                GL11.glScalef(0.4f, 0.4f, 0.4f);
+                drawItem((int) ((this.slot.relx + 10) * 2.5), (int) (this.slot.rely * 2.5), PATTERN);
+                GL11.glTranslatef(0, 0, -200f);
+                GL11.glPopMatrix();
+                GL11.glEnable(GL11.GL_LIGHTING);
+            }
+        }
     }
 }

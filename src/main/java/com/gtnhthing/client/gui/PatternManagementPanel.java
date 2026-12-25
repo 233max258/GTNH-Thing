@@ -1673,24 +1673,18 @@ public final class PatternManagementPanel implements IInterfaceTerminalPostUpdat
     }
 
     /**
-     * A filter token against one piece of text: plain substring first, then the pinyin comparison.
+     * A filter token against one piece of text: case-folded substring, falling back to NEI's
+     * filter for pinyin support on packs that ship NECh.
      *
      * <p>
-     * Both strings on this panel are Chinese on a {@code zh_CN} client - AE2's translated provider
-     * name and the pattern's item names - while the box is typed in latin letters. NEI's search
-     * already answers {@code gangtie} for 钢铁, so the panel asks the same mod
-     * ({@link com.gtnhthing.integration.PinyinSearch}); without it this degrades to the substring
-     * test it has always been.
+     * The item terminal's own search box has always had pinyin via
+     * {@code AE2 ItemRepo → NEI.searchField.getFilter}. This method now joins that path through
+     * {@link com.gtnhthing.integration.NeiText#matches}, so a pack with NECh can find providers
+     * and patterns by pinyin the same way. The filter and name→stack map are cached per session
+     * - the performance cost that removed an earlier pinyin round trip no longer applies.
      */
     private static boolean matchesText(final String text, final String filter) {
-        if (text == null || text.isEmpty()) {
-            return false;
-        }
-        final String lower = text.toLowerCase();
-        if (lower.contains(filter)) {
-            return true;
-        }
-        return com.gtnhthing.integration.PinyinSearch.contains(text, filter);
+        return com.gtnhthing.integration.NeiText.matches(text, filter);
     }
 
     /** Text input for the toolkit. Returns true when the keystroke belonged to a field. */
@@ -2037,16 +2031,6 @@ public final class PatternManagementPanel implements IInterfaceTerminalPostUpdat
         tess.addVertexWithUV(x + w, y, z, (u + srcW) * fw, v * fh);
         tess.addVertexWithUV(x, y, z, u * fw, v * fh);
         tess.draw();
-    }
-
-    /** 1.21's {@code guiGraphics.hLine}: both endpoints inclusive. */
-    private static void hLine(final int x1, final int x2, final int y, final int color) {
-        SlotHighlight.fill(x1, y, x2 + 1, y + 1, color);
-    }
-
-    /** 1.21's {@code guiGraphics.vLine}: both endpoints inclusive. */
-    private static void vLine(final int x, final int y1, final int y2, final int color) {
-        SlotHighlight.fill(x, y1, x + 1, y2 + 1, color);
     }
 
     // ---- input ----------------------------------------------------------

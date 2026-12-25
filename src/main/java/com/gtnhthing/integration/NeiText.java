@@ -1,10 +1,13 @@
 package com.gtnhthing.integration;
 
+import java.lang.reflect.Method;
+import java.util.Locale;
+
 import net.minecraft.item.ItemStack;
 import net.minecraft.util.EnumChatFormatting;
 
 /**
- * The two conversions every "put this item's name in a search box" path needs.
+ * The text helpers every "put this item's name in a search box, then filter by it" path needs.
  *
  * <p>
  * Kept apart from {@link NeiSearchFill} on purpose: that class implements a NEI interface and
@@ -14,6 +17,19 @@ import net.minecraft.util.EnumChatFormatting;
 public final class NeiText {
 
     private NeiText() {}
+
+    /**
+     * NECh's pinyin matcher ({@code com.asdflj.nech.utils.Match#contains(CharSequence,
+     * CharSequence)}), the very method NECh swaps into every {@code String.contains} call site it
+     * rewrites - AE2's {@code ItemRepo.updateView} included. That is why the item terminal's own
+     * search box understands pinyin and a plain {@code contains} here does not.
+     *
+     * <p>
+     * Resolved reflectively so this class still loads on a pack without NECh, where the lookup
+     * simply fails once and every call stays on the plain substring path.
+     */
+    private static Method pinyinContains;
+    private static boolean pinyinLookedUp;
 
     /**
      * The name shown to the player, without colour codes.
@@ -47,5 +63,46 @@ public final class NeiText {
         } catch (final Throwable ignored) {
             return text;
         }
+    }
+
+    /**
+     * "Does this name match what the player typed", with NECh's pinyin as the second pass.
+     *
+     * <p>
+     * A case-insensitive substring covers every direct hit and is all a pack without NECh gets.
+     * When it misses, the query goes through NECh's own matcher, so {@code ym} finds 研磨机 and
+     * {@code yanmoji} / {@code yan mo ji} do too - the same rules the item terminal's search box
+     * follows, because that box's matcher is this same method.
+     */
+    public static boolean matches(final String text, final String filter) {
+        if (text == null || text.isEmpty() || filter == null || filter.isEmpty()) {
+            return false;
+        }
+        if (text.toLowerCase(Locale.ROOT)
+            .contains(filter.toLowerCase(Locale.ROOT))) {
+            return true;
+        }
+        final Method matcher = pinyinMatcher();
+        if (matcher == null) {
+            return false;
+        }
+        try {
+            return Boolean.TRUE.equals(matcher.invoke(null, text, filter));
+        } catch (final Throwable ignored) {
+            return false;
+        }
+    }
+
+    private static Method pinyinMatcher() {
+        if (!pinyinLookedUp) {
+            pinyinLookedUp = true;
+            try {
+                pinyinContains = Class.forName("com.asdflj.nech.utils.Match")
+                    .getMethod("contains", CharSequence.class, CharSequence.class);
+            } catch (final Throwable ignored) {
+                // NECh absent: no pinyin, plain substring only.
+            }
+        }
+        return pinyinContains;
     }
 }

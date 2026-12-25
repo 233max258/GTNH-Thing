@@ -259,9 +259,9 @@ public class GuiProviderSelectScreen extends GuiScreen {
             : resolved.trim()
                 .toLowerCase(Locale.ROOT);
         for (int i = 0; i < this.gIds.size(); i++) {
-            if (needle.isEmpty() || this.gNames.get(i)
-                .toLowerCase(Locale.ROOT)
-                .contains(needle)) {
+            // Matches first through the same path the item terminal's box uses -
+            // substring → NEI's filter - so packs with NECh get pinyin here too.
+            if (needle.isEmpty() || com.gtnhthing.integration.NeiText.matches(this.gNames.get(i), needle)) {
                 keep(i);
                 this.exactMatches++;
             }
