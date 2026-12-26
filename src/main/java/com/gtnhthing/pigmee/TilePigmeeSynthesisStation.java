@@ -1,6 +1,7 @@
 package com.gtnhthing.pigmee;
 
 import java.util.ArrayList;
+import java.util.IdentityHashMap;
 import java.util.List;
 
 import net.minecraft.entity.Entity;
@@ -10,6 +11,7 @@ import net.minecraft.inventory.IInventory;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.tileentity.TileEntity;
+import net.minecraft.tileentity.TileEntityChest;
 import net.minecraft.world.World;
 import net.minecraftforge.common.util.ForgeDirection;
 import net.minecraftforge.fluids.IFluidHandler;
@@ -82,23 +84,31 @@ public class TilePigmeeSynthesisStation extends TileEntity implements ICraftingT
         this.config.registerSetting(Settings.SORT_DIRECTION, SortDir.ASCENDING);
     }
 
-    /** 六邻里的非 ME 存储：物品容器和/或流体储罐。 */
+    /** 六邻里的非 ME 存储：物品容器和/或流体储罐；大型箱子按两半分别收录。 */
     public List<Neighbor> getNeighbors() {
         final List<Neighbor> result = new ArrayList<Neighbor>(6);
         if (this.worldObj == null || this.isInvalid()) {
             return result;
         }
+        final IdentityHashMap<TileEntity, Boolean> seen = new IdentityHashMap<TileEntity, Boolean>();
         for (final ForgeDirection side : ForgeDirection.VALID_DIRECTIONS) {
             final int x = this.xCoord + side.offsetX;
             final int y = this.yCoord + side.offsetY;
             final int z = this.zCoord + side.offsetZ;
             if (!this.worldObj.blockExists(x, y, z)) continue;
             final TileEntity te = this.worldObj.getTileEntity(x, y, z);
-            if (te == null || te == this || te.isInvalid()) {
+            if (te == null || te == this || te.isInvalid() || seen.containsKey(te)) {
                 continue;
             }
             // ME 存储（接口、驱动器、ME 箱子、存储总线所在的线缆等）全部排除。
             if (te instanceof IGridHost) {
+                continue;
+            }
+            final ForgeDirection neighborSide = side.getOpposite();
+            if (te instanceof TileEntityChest) {
+                // 1.7.10 的 TileEntityChest 每个只暴露 27 格，大型箱子要连同相邻的另一半一起收录，
+                // 否则站在箱子一侧的合成站只能看到半个箱子的物品。
+                addChest(result, seen, (TileEntityChest) te, neighborSide);
                 continue;
             }
             final IInventory inv = te instanceof IInventory ? (IInventory) te : null;
@@ -106,9 +116,29 @@ public class TilePigmeeSynthesisStation extends TileEntity implements ICraftingT
             if (inv == null && fluid == null) {
                 continue;
             }
-            result.add(new Neighbor(inv, fluid, side.getOpposite()));
+            seen.put(te, Boolean.TRUE);
+            result.add(new Neighbor(inv, fluid, neighborSide));
         }
         return result;
+    }
+
+    private static void addChest(final List<Neighbor> result, final IdentityHashMap<TileEntity, Boolean> seen,
+        final TileEntityChest chest, final ForgeDirection neighborSide) {
+        chest.checkForAdjacentChests();
+        addChestHalf(result, seen, chest, neighborSide);
+        addChestHalf(result, seen, chest.adjacentChestXNeg, neighborSide);
+        addChestHalf(result, seen, chest.adjacentChestXPos, neighborSide);
+        addChestHalf(result, seen, chest.adjacentChestZNeg, neighborSide);
+        addChestHalf(result, seen, chest.adjacentChestZPos, neighborSide);
+    }
+
+    private static void addChestHalf(final List<Neighbor> result, final IdentityHashMap<TileEntity, Boolean> seen,
+        final TileEntityChest half, final ForgeDirection neighborSide) {
+        if (half == null || half.isInvalid() || seen.containsKey(half)) {
+            return;
+        }
+        seen.put(half, Boolean.TRUE);
+        result.add(new Neighbor(half, null, neighborSide));
     }
 
     public boolean hasAdjacentStorage() {

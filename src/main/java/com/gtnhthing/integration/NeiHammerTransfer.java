@@ -39,7 +39,7 @@ public final class NeiHammerTransfer {
     public static NBTTagCompound packIngredients(final GuiContainer gui, final List<PositionedStack> ingredients) {
         final NBTTagCompound recipe = new NBTTagCompound();
         for (final PositionedStack positionedStack : ingredients) {
-            if (positionedStack.items == null || positionedStack.items.length == 0) {
+            if (positionedStack == null || positionedStack.items == null || positionedStack.items.length == 0) {
                 continue;
             }
             final int index = slotIndexOf(positionedStack);
@@ -75,6 +75,7 @@ public final class NeiHammerTransfer {
     public static List<ItemStack> orderedVariants(final PositionedStack positionedStack) {
         final List<ItemStack> list = new LinkedList<>();
         for (final ItemStack variant : positionedStack.items) {
+            if (variant == null) continue;
             if (Platform.isRecipePrioritized(variant)) {
                 list.add(0, variant);
             } else {

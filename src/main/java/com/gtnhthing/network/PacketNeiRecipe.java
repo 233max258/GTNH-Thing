@@ -6,7 +6,9 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
 
+import com.gtnewhorizon.gtnhlib.util.ServerThreadUtil;
 import com.gtnhthing.container.ContainerWcwt;
+import com.gtnhthing.pigmee.container.ContainerPigmeeSynthesisStation;
 
 import cpw.mods.fml.common.network.ByteBufUtils;
 import cpw.mods.fml.common.network.simpleimpl.IMessage;
@@ -36,11 +38,29 @@ public class PacketNeiRecipe implements IMessage {
     /** Ctrl+hammer: request the network to craft the cells the pull cannot fill. */
     private boolean craftMissing;
 
+    private int stationWindowId = -1;
+    private int requestId;
+    private int crafts;
+    private ItemStack expectedOutput;
+
     public PacketNeiRecipe() {}
 
     public PacketNeiRecipe(final NBTTagCompound packed, final boolean craftMissing) {
         this.recipe = decode(packed);
         this.craftMissing = craftMissing;
+    }
+
+    public PacketNeiRecipe(final NBTTagCompound packed, final int stationWindowId) {
+        this(packed, false);
+        this.stationWindowId = stationWindowId;
+    }
+
+    public PacketNeiRecipe(final NBTTagCompound packed, final int stationWindowId, final int requestId,
+        final int crafts, final ItemStack expectedOutput) {
+        this(packed, stationWindowId);
+        this.requestId = requestId;
+        this.crafts = crafts;
+        this.expectedOutput = expectedOutput.copy();
     }
 
     private static ItemStack[][] decode(final NBTTagCompound packed) {
@@ -71,6 +91,12 @@ public class PacketNeiRecipe implements IMessage {
     public void fromBytes(final ByteBuf buf) {
         this.craftMissing = buf.readBoolean();
         this.recipe = decode(ByteBufUtils.readTag(buf));
+        this.stationWindowId = buf.readableBytes() >= Integer.BYTES ? buf.readInt() : -1;
+        if (this.stationWindowId >= 0 && buf.readableBytes() >= 2 * Integer.BYTES) {
+            this.requestId = buf.readInt();
+            this.crafts = buf.readInt();
+            this.expectedOutput = ByteBufUtils.readItemStack(buf);
+        }
     }
 
     @Override
@@ -96,6 +122,41 @@ public class PacketNeiRecipe implements IMessage {
             }
         }
         ByteBufUtils.writeTag(buf, packed);
+        if (this.stationWindowId >= 0) {
+            buf.writeInt(this.stationWindowId);
+            if (this.crafts > 0) {
+                buf.writeInt(this.requestId);
+                buf.writeInt(this.crafts);
+                ByteBufUtils.writeItemStack(buf, this.expectedOutput);
+            }
+        }
+    }
+
+    public static final class CraftReply implements IMessage {
+
+        private int requestId;
+        private int crafted;
+
+        @Override
+        public void fromBytes(final ByteBuf buf) {
+            this.requestId = buf.readInt();
+            this.crafted = buf.readInt();
+        }
+
+        @Override
+        public void toBytes(final ByteBuf buf) {
+            buf.writeInt(this.requestId);
+            buf.writeInt(this.crafted);
+        }
+    }
+
+    public static final class CraftReceiver implements IMessageHandler<CraftReply, IMessage> {
+
+        @Override
+        public IMessage onMessage(final CraftReply message, final MessageContext ctx) {
+            com.gtnhthing.integration.PigmeeRecipeOverlay.acceptCraftReply(message.requestId, message.crafted);
+            return null;
+        }
     }
 
     public static class Handler implements IMessageHandler<PacketNeiRecipe, IMessage> {
@@ -107,10 +168,25 @@ public class PacketNeiRecipe implements IMessage {
                 return null;
             }
             final Container open = player.openContainer;
-            if (!(open instanceof ContainerWcwt container)) {
-                return null;
+            if (message.stationWindowId >= 0) {
+                ServerThreadUtil.addScheduledTask(() -> {
+                    int crafted = 0;
+                    if (player.openContainer instanceof ContainerPigmeeSynthesisStation station
+                        && station.windowId == message.stationWindowId) {
+                        if (message.crafts == 0) station.fillCraftGridFromRecipe(player, message.recipe);
+                        else crafted = station
+                            .craftFromRecipe(player, message.recipe, message.expectedOutput, message.crafts);
+                    }
+                    if (message.crafts > 0) {
+                        final CraftReply reply = new CraftReply();
+                        reply.requestId = message.requestId;
+                        reply.crafted = crafted;
+                        WcwtNetwork.CHANNEL.sendTo(reply, player);
+                    }
+                });
+            } else if (open instanceof ContainerWcwt container) {
+                container.fillCraftGridFromRecipe(player, message.recipe, message.craftMissing);
             }
-            container.fillCraftGridFromRecipe(player, message.recipe, message.craftMissing);
             return null;
         }
     }

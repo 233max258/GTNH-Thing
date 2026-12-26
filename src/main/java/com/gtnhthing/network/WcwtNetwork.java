@@ -50,6 +50,7 @@ public final class WcwtNetwork {
         CHANNEL.registerMessage(PacketNeiAccess.Handler.class, PacketNeiAccess.class, 8, Side.SERVER);
         CHANNEL.registerMessage(PacketNeiStock.Handler.class, PacketNeiStock.class, 9, Side.SERVER);
         CHANNEL.registerMessage(PacketNeiStock.Receiver.class, PacketNeiStock.Reply.class, 10, Side.CLIENT);
+        CHANNEL.registerMessage(PacketNeiRecipe.CraftReceiver.class, PacketNeiRecipe.CraftReply.class, 11, Side.CLIENT);
         // The other direction only: provider positions live on the server, so the client asks and the
         // answer comes back here (1.21's highlight button needs AE2's block highlighter on the client).
     }

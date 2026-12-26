@@ -9,6 +9,7 @@ import net.minecraft.client.gui.GuiButton;
 import net.minecraft.client.gui.GuiTextField;
 import net.minecraft.entity.player.InventoryPlayer;
 import net.minecraft.inventory.Slot;
+import net.minecraft.item.ItemStack;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.StatCollector;
 
@@ -17,17 +18,22 @@ import org.lwjgl.opengl.GL11;
 import com.gtnhthing.GTNHThing;
 import com.gtnhthing.client.gui.GuiWcwtButton;
 import com.gtnhthing.config.GTNHThingConfig;
+import com.gtnhthing.integration.NeiIntegration;
 import com.gtnhthing.pigmee.TilePigmeeSynthesisStation;
 import com.gtnhthing.pigmee.container.ContainerPigmeeSynthesisStation;
 
 import appeng.api.config.ActionItems;
 import appeng.api.config.Settings;
 import appeng.api.config.TerminalStyle;
+import appeng.api.storage.data.IAEItemStack;
+import appeng.api.storage.data.IAEStack;
+import appeng.api.storage.data.IItemList;
 import appeng.client.gui.implementations.GuiMEMonitorable;
 import appeng.client.gui.widgets.GuiImgButton;
 import appeng.client.gui.widgets.GuiScrollbar;
 import appeng.client.gui.widgets.GuiTabButton;
 import appeng.client.gui.widgets.MEGuiTextField;
+import appeng.client.me.ItemRepo;
 import appeng.container.slot.AppEngSlot;
 import appeng.container.slot.SlotCraftingMatrix;
 import appeng.container.slot.SlotCraftingTerm;
@@ -97,6 +103,8 @@ public class GuiPigmeeSynthesisStation extends GuiMEMonitorable {
     private static Field searchInnerField;
     private static Method searchSetGeometry;
     private static Field scrollMaxField;
+    private static Field repoField;
+    private volatile List<ItemStack> neiStorage = java.util.Collections.emptyList();
 
     public GuiPigmeeSynthesisStation(final InventoryPlayer inventoryPlayer, final TilePigmeeSynthesisStation tile) {
         super(inventoryPlayer, tile, new ContainerPigmeeSynthesisStation(inventoryPlayer, tile));
@@ -139,6 +147,40 @@ public class GuiPigmeeSynthesisStation extends GuiMEMonitorable {
             field.setInt(this, value);
         } catch (final ReflectiveOperationException e) {
             throw new IllegalStateException("Pigmee station layout: cannot set GuiMEMonitorable." + name, e);
+        }
+    }
+
+    @Override
+    public void postUpdate(final List<IAEStack<?>> updates) {
+        super.postUpdate(updates);
+        if (!cpw.mods.fml.common.Loader.isModLoaded("NotEnoughItems")) return;
+        final IItemList<IAEStack<?>> contents = NeiIntegration.repoContents(itemRepo());
+        if (contents == null) return;
+        final List<ItemStack> storage = new ArrayList<>();
+        for (final IAEStack<?> entry : contents) {
+            if (entry instanceof IAEItemStack item && item.getStackSize() > 0) {
+                final ItemStack copy = item.getItemStack()
+                    .copy();
+                copy.stackSize = (int) Math.min(Integer.MAX_VALUE, item.getStackSize());
+                storage.add(copy);
+            }
+        }
+        this.neiStorage = storage;
+    }
+
+    public List<ItemStack> neiStorageSnapshot() {
+        return this.neiStorage;
+    }
+
+    private ItemRepo itemRepo() {
+        try {
+            if (repoField == null) {
+                repoField = GuiMEMonitorable.class.getDeclaredField("repo");
+                repoField.setAccessible(true);
+            }
+            return (ItemRepo) repoField.get(this);
+        } catch (final ReflectiveOperationException e) {
+            return null;
         }
     }
 

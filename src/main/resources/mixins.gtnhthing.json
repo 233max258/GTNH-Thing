@@ -14,7 +14,8 @@
     "NeiItemHistoryMixin",
     "NeiBookmarkHistoryMixin",
     "NeiStockMixin",
-    "NeiStockButtonMixin"
+    "NeiStockButtonMixin",
+    "NeiPigmeeStockMixin"
   ],
   "server": []
 }

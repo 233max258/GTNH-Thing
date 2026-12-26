@@ -165,6 +165,21 @@ public final class NetworkRecipeFiller {
         }
     }
 
+    public static boolean matchesOutput(final EntityPlayer player, final ItemStack[][] recipe,
+        final ItemStack expected) {
+        final InventoryCrafting grid = new InventoryCrafting(new ContainerNull(), 3, 3);
+        for (int i = 0; i < 9; i++) {
+            if (recipe[i] != null && recipe[i].length > 0 && recipe[i][0] != null) {
+                final ItemStack ingredient = recipe[i][0].copy();
+                ingredient.stackSize = 1;
+                grid.setInventorySlotContents(i, ingredient);
+            }
+        }
+        final IRecipe matching = Platform.findMatchingRecipe(grid, player.worldObj);
+        final ItemStack output = matching == null ? null : matching.getCraftingResult(grid);
+        return output != null && output.stackSize == expected.stackSize && Platform.isSameItemPrecise(output, expected);
+    }
+
     private static ItemStack extractItemFromPlayerInventory(final InventoryAdaptor ia, final Actionable mode,
         final ItemStack patternItem) {
         final AEItemStack request = AEItemStack.create(patternItem);

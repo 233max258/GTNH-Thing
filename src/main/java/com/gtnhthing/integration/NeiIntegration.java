@@ -116,6 +116,7 @@ public final class NeiIntegration implements IOverlayHandler {
      */
     public static synchronized void register() {
         registerIdent("crafting");
+        PigmeeRecipeOverlay.register();
         // NEI keys handlers by exact class and ident, so a silent miss would look exactly like
         // "not implemented" - the red mismatch the player actually reported.
         LOG.info(
@@ -901,7 +902,7 @@ public final class NeiIntegration implements IOverlayHandler {
     private static boolean ecoPresenceLogged;
 
     /** {@code ItemRepo.list}（私有字段，未过滤的完整网络库存）。 */
-    static IItemList<IAEStack<?>> repoContents(final ItemRepo repo) {
+    public static IItemList<IAEStack<?>> repoContents(final ItemRepo repo) {
         if (repo == null) {
             return null;
         }
