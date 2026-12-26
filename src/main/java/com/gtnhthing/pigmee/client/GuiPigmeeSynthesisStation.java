@@ -104,7 +104,7 @@ public class GuiPigmeeSynthesisStation extends GuiMEMonitorable {
     private static Method searchSetGeometry;
     private static Field scrollMaxField;
     private static Field repoField;
-    private volatile List<ItemStack> neiStorage = java.util.Collections.emptyList();
+    private volatile List<ItemStack> neiStorage;
 
     public GuiPigmeeSynthesisStation(final InventoryPlayer inventoryPlayer, final TilePigmeeSynthesisStation tile) {
         super(inventoryPlayer, tile, new ContainerPigmeeSynthesisStation(inventoryPlayer, tile));
@@ -153,9 +153,31 @@ public class GuiPigmeeSynthesisStation extends GuiMEMonitorable {
     @Override
     public void postUpdate(final List<IAEStack<?>> updates) {
         super.postUpdate(updates);
+        refreshNeiStorage();
+    }
+
+    /** Cached station stock for NEI's presence checks; read lazily if no update arrived yet. */
+    public List<ItemStack> neiStorageSnapshot() {
+        List<ItemStack> cached = this.neiStorage;
+        if (cached == null) {
+            refreshNeiStorage();
+            cached = this.neiStorage;
+        }
+        return cached == null ? java.util.Collections.emptyList() : cached;
+    }
+
+    private void refreshNeiStorage() {
         if (!cpw.mods.fml.common.Loader.isModLoaded("NotEnoughItems")) return;
+        final List<ItemStack> storage = readRepoStorage();
+        if (storage != null) {
+            this.neiStorage = storage;
+        }
+    }
+
+    /** The station's item list as NEI stack snapshots, read from the terminal repo. */
+    private List<ItemStack> readRepoStorage() {
         final IItemList<IAEStack<?>> contents = NeiIntegration.repoContents(itemRepo());
-        if (contents == null) return;
+        if (contents == null) return null;
         final List<ItemStack> storage = new ArrayList<>();
         for (final IAEStack<?> entry : contents) {
             if (entry instanceof IAEItemStack item && item.getStackSize() > 0) {
@@ -165,11 +187,7 @@ public class GuiPigmeeSynthesisStation extends GuiMEMonitorable {
                 storage.add(copy);
             }
         }
-        this.neiStorage = storage;
-    }
-
-    public List<ItemStack> neiStorageSnapshot() {
-        return this.neiStorage;
+        return storage;
     }
 
     private ItemRepo itemRepo() {

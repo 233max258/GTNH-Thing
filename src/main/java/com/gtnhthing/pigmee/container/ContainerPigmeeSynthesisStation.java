@@ -29,6 +29,9 @@ import appeng.util.Platform;
  */
 public class ContainerPigmeeSynthesisStation extends ContainerCraftingTerm {
 
+    private static final org.apache.logging.log4j.Logger LOG = org.apache.logging.log4j.LogManager
+        .getLogger("GTNHThing/WCWT");
+
     /** 1.21 没有显示视图升级槽（{@code base_terminal.json} 把 viewCells 放到 right:800 隐藏了）。 */
     private static final int HIDDEN_SLOT = -9999;
 
@@ -102,7 +105,14 @@ public class ContainerPigmeeSynthesisStation extends ContainerCraftingTerm {
 
     public void fillCraftGridFromRecipe(final EntityPlayerMP player, final ItemStack[][] recipe) {
         if (!canUseStation(player)) return;
-        fillGrid(player, recipe, this.station.getInventoryByName("crafting"));
+        final IInventory crafting = this.station.getInventoryByName("crafting");
+        if (crafting == null) return;
+        fillGrid(player, recipe, crafting);
+        int filled = 0;
+        for (int i = 0; i < crafting.getSizeInventory(); i++) {
+            if (crafting.getStackInSlot(i) != null) filled++;
+        }
+        LOG.info("[WCWT] pigmee NEI fill: received recipe, crafting grid now holds {} cell(s)", filled);
         this.detectAndSendChanges();
     }
 

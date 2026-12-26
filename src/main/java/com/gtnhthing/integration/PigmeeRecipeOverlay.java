@@ -36,6 +36,8 @@ import codechicken.nei.recipe.IRecipeHandler;
 /** NEI's crafting overlay for the station, whose adjacent inventories have no real GUI slots. */
 public final class PigmeeRecipeOverlay implements IOverlayHandler {
 
+    private static final org.apache.logging.log4j.Logger LOG = org.apache.logging.log4j.LogManager
+        .getLogger("GTNHThing/WCWT");
     private static final PigmeeRecipeOverlay INSTANCE = new PigmeeRecipeOverlay();
     private static final AtomicInteger NEXT_CRAFT = new AtomicInteger();
     private static final Map<Integer, CompletableFuture<Integer>> CRAFTS = new ConcurrentHashMap<>();
@@ -75,10 +77,13 @@ public final class PigmeeRecipeOverlay implements IOverlayHandler {
     }
 
     // NEI's recipe chain detects transfer support by checking whether this method is overridden.
+    // Its fourth argument is a count where 0 means "a normal click" (fill the grid once); the
+    // transfer path also passes 1 for a Ctrl-click. Neither is an error, so fill on both.
     @Override
     public int transferRecipe(final GuiContainer gui, final IRecipeHandler recipe, final int index, final int count) {
         final NBTTagCompound packed = pack(gui, recipe, index);
-        if (packed == null || count <= 0) return 0;
+        if (packed == null || count < 0) return 0;
+        LOG.info("[WCWT] pigmee NEI overlay: sending fill (recipe {}, count {})", index, count);
         WcwtNetwork.CHANNEL.sendToServer(new PacketNeiRecipe(packed, gui.inventorySlots.windowId));
         return 1;
     }
@@ -171,6 +176,15 @@ public final class PigmeeRecipeOverlay implements IOverlayHandler {
             result.add(
                 alreadyFilled[i] ? new GuiOverlayButton.ItemOverlayState(ingredients.get(i), true) : available.next());
         }
+        final long present = result.stream()
+            .filter(GuiOverlayButton.ItemOverlayState::isPresent)
+            .count();
+        LOG.info(
+            "[WCWT] pigmee NEI presence: {} ingredient(s), present {} / {}, stock entries {}",
+            result.size(),
+            present,
+            result.size(),
+            stock.size());
         return result;
     }
 }
