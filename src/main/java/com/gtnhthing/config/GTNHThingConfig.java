@@ -21,6 +21,17 @@ public final class GTNHThingConfig {
     private static Configuration config;
     private static Property margin;
     private static Property historySide;
+    private static Property stockOverlay;
+
+    public static boolean stockEnabled() {
+        return stockOverlay != null && stockOverlay.getBoolean(true);
+    }
+
+    public static void toggleStock() {
+        stockOverlay.set(!stockEnabled());
+        saveChanges();
+    }
+
     private static Property busSpeed;
 
     public static int exBusSpeedMultiplier() {
@@ -51,6 +62,9 @@ public final class GTNHThingConfig {
         margin.setMinValue(0);
         margin.setMaxValue(100);
         margin.setLanguageKey("gtnhthing.config.terminalMargin");
+        stockOverlay = config
+            .get(CATEGORY_TERMINAL, "neiNetworkOverlayEnabled", true, "Show AE2 stock and craftability in NEI.");
+        stockOverlay.setLanguageKey("gtnhthing.config.neiStock");
         historySide = config.get(
             CATEGORY_TERMINAL,
             "neiHistorySide",

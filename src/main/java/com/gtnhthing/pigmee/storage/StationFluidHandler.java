@@ -96,36 +96,13 @@ public class StationFluidHandler implements IMEInventoryHandler<IAEFluidStack> {
             seen.put(neighbor.fluid, Boolean.TRUE);
             final IFluidHandler handler = neighbor.fluid;
             final ForgeDirection side = neighbor.neighborSide;
-            if (mode == Actionable.SIMULATE) {
-                long available = 0;
-                final FluidTankInfo[] infos = handler.getTankInfo(side);
-                if (infos != null) {
-                    for (final FluidTankInfo info : infos) {
-                        if (info != null && info.fluid != null
-                            && info.fluid.amount > 0
-                            && info.fluid.isFluidEqual(wanted)) {
-                            available += info.fluid.amount;
-                        }
-                    }
-                } else {
-                    final FluidStack sim = handler.drain(side, (int) Math.min(remaining, Integer.MAX_VALUE), false);
-                    if (sim != null && sim.amount > 0 && sim.isFluidEqual(wanted)) {
-                        available = sim.amount;
-                    }
-                }
-                final long take = Math.min(remaining, available);
-                remaining -= take;
-                extracted += take;
-            } else {
-                while (remaining > 0) {
-                    final FluidStack got = handler.drain(side, (int) Math.min(remaining, Integer.MAX_VALUE), true);
-                    if (got == null || got.amount <= 0 || got.getFluid() == null || !got.isFluidEqual(wanted)) {
-                        break;
-                    }
-                    final int taken = (int) Math.min(remaining, got.amount);
-                    remaining -= taken;
-                    extracted += taken;
-                }
+            final FluidStack target = wanted.copy();
+            target.amount = (int) Math.min(remaining, Integer.MAX_VALUE);
+            final FluidStack got = handler.drain(side, target, mode == Actionable.MODULATE);
+            if (got != null && got.amount > 0 && got.isFluidEqual(wanted)) {
+                final int taken = Math.min(target.amount, got.amount);
+                remaining -= taken;
+                extracted += taken;
             }
             if (remaining <= 0) {
                 break;

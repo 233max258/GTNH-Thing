@@ -71,7 +71,7 @@ public class ItemWcwtCard extends Item {
         setTextureName(GTNHThing.MODID + ":" + kind.texture);
         setMaxStackSize(1);
         // Same tab as the terminal itself, so the whole set is found in one place.
-        setCreativeTab(appeng.core.CreativeTab.instance);
+        setCreativeTab(com.gtnhthing.SeriesTab.TERMINAL);
     }
 
     public Kind kind() {

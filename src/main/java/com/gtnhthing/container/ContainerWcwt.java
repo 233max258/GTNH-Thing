@@ -2364,10 +2364,15 @@ public class ContainerWcwt extends ContainerPatternTerm {
      *                  "" when the player typed the word by hand
      */
     public boolean uploadPattern(final long preferredId, final String search) {
-        return uploadPattern(preferredId, search, this.uploadRecipeKey);
+        return routeUpload(preferredId, search, this.uploadRecipeKey, false);
     }
 
     public boolean uploadPattern(final long preferredId, final String search, final String recipeKey) {
+        return routeUpload(preferredId, search, recipeKey, preferredId > 0);
+    }
+
+    private boolean routeUpload(final long preferredId, final String search, final String recipeKey,
+        final boolean manual) {
         final boolean explicit = preferredId > 0;
         this.uploadAmbiguous = false;
         if (this.patternSlotOut == null) {
@@ -2404,7 +2409,8 @@ public class ContainerWcwt extends ContainerPatternTerm {
         // "No mapping, no upload": the client owns the mapping table and says whether this key has
         // a row in it. With none the terminal has no idea which machine the recipe page belongs to,
         // and guessing is exactly the "it uploads somewhere random" report.
-        if (!key.isEmpty() && !this.uploadMapped) {
+        if (!manual && !crafting && !key.isEmpty() && !this.uploadMapped) {
+            this.uploadAmbiguous = true;
             LOG.info("[WCWT] upload refused: no mapping for {}", key);
             this.notifyUpload("gui.gtnhthing.upload.nomapping", key);
             return false;
@@ -2432,7 +2438,10 @@ public class ContainerWcwt extends ContainerPatternTerm {
         // which hatch is a GT pattern input, and - with GT installed - whether a machine can run
         // the recipe at all. A name match knows none of that, which is exactly how patterns ended
         // up in machines that never execute them.
-        final EcoIntegration.Route eco = EcoIntegration.route(this.currentGrid(), pattern, playerWorld());
+        // The picker names an exact row. Only automatic encoding may invoke the global router.
+        // Programmable hatches may proxy multiple machines; probing their face is opt-in.
+        final EcoIntegration.Route eco = manual || (!crafting && !gtRecipeProbe()) ? null
+            : EcoIntegration.route(this.currentGrid(), pattern, playerWorld());
         if (eco != null && !eco.auto) {
             LOG.info(
                 "[WCWT] upload refused by ECO routing: kind {}, reason {}, crafting={}",
@@ -2490,12 +2499,17 @@ public class ContainerWcwt extends ContainerPatternTerm {
             }
             return uploadFailed("ECO chose " + eco.name + " but the slot write failed", true);
         }
-        if (target < 0 && explicit) {
+        if (manual) {
+            target = preferredId;
+            via = "manual selection";
+        } else if (target < 0 && explicit) {
             final PatternProviderTracker.Tracker selected = this.tracker(preferredId);
             // The key outranks the selection. A row the player picked for one recipe must not take a
             // pattern that belongs to another machine, or the key would only be decoration - which
             // is the "it ignores the recipe key" report.
-            if (selected != null && firstSlot(selected) >= 0) {
+            if (selected != null && selected.online()
+                && selected.shouldDisplay()
+                && firstSlot(selected, pattern) >= 0) {
                 if (crafting) {
                     // Same rule for the selected row: picking a macerator does not make it able to
                     // run a workbench recipe. 1.21 has no such choice to make - it only uploads a
@@ -2517,14 +2531,20 @@ public class ContainerWcwt extends ContainerPatternTerm {
             }
         }
         if (target < 0 && (!family.isEmpty() || !word.isEmpty() || crafting)) {
-            target = providerForSearch(word, family, crafting);
-            // One provider is a decision; none or several is a question the terminal must not answer
-            // by itself. The switch decides what happens to the pattern next.
-            this.uploadAmbiguous = this.lastSearchMatches != 1;
+            target = providerForSearch(word, family, crafting, pattern);
+            this.uploadAmbiguous = target < 0 || (!crafting && this.lastSearchMatches > 1);
+            if (!crafting && this.lastSearchMatches > 1) {
+                this.notifyUpload("gui.gtnhthing.upload.multiple", this.lastSearchMatches);
+                return false;
+            }
             via = crafting ? "crafting machine"
                 : family.isEmpty() ? "name match \"" + word + "\"" : "recipe family \"" + family + "\"";
         }
         final PatternProviderTracker.Tracker tracker = this.tracker(target);
+        if (manual && (tracker == null || !tracker.shouldDisplay() || !tracker.online())) {
+            this.notifyUpload("gui.gtnhthing.upload.unavailable");
+            return false;
+        }
         if (tracker == null) {
             if (crafting) {
                 // Its own line: "no provider matching 研磨机" would be a lie when what is missing is
@@ -2554,11 +2574,11 @@ public class ContainerWcwt extends ContainerPatternTerm {
         if (containsPattern(tracker, pattern)) {
             return uploadFailed("provider " + target + " already holds this pattern", true);
         }
-        final int free = targetSlot >= 0 ? targetSlot : firstSlot(tracker);
-        if (free < 0) {
-            return uploadFailed("provider " + target + " has no free slot", true);
+        final int free = targetSlot >= 0 ? targetSlot : firstSlot(tracker, pattern);
+        if (!writeUpload(tracker, free, pattern)) {
+            this.notifyUpload("gui.gtnhthing.upload.unavailable");
+            return false;
         }
-        tracker.set(free, pattern.copy(), serverPlayer());
         // Remember where this pattern went, so Shift+encode can take it back (see undoLastUpload).
         // One step only: the next upload overwrites this, which is what "last uploaded pattern"
         // means in 1.21 as well.
@@ -2785,11 +2805,8 @@ public class ContainerWcwt extends ContainerPatternTerm {
             if (containsPattern(tracker, cached)) {
                 continue;
             }
-            final int free = firstSlot(tracker);
-            if (free < 0) {
-                break; // provider is full
-            }
-            tracker.set(free, cached.copy(), serverPlayer());
+            final int free = firstSlot(tracker, cached);
+            if (!writeUpload(tracker, free, cached)) continue;
             slot.putStack(null);
             if (this.providerTracker != null) {
                 this.providerTracker.pushSlot(id, free);
@@ -2829,12 +2846,15 @@ public class ContainerWcwt extends ContainerPatternTerm {
         if (this.providerTracker == null) {
             return -1;
         }
+        long match = -1;
         for (final PatternProviderTracker.Tracker candidate : this.providerTracker.all()) {
             if (candidate.dim() == dim && candidate.x() == x && candidate.y() == y && candidate.z() == z) {
-                return candidate.id();
+                // Multipart interfaces can share coordinates. Keep ECO's precise handle in that case.
+                if (match > 0) return -1;
+                match = candidate.id();
             }
         }
-        return -1;
+        return match;
     }
 
     /** The world the opening player is in; ECO needs it to decode the pattern. */
@@ -2938,7 +2958,9 @@ public class ContainerWcwt extends ContainerPatternTerm {
      * macerator able to run a workbench recipe, and letting the name match decide was what put
      * crafting patterns into assembly machines whose Chinese name happens to contain 装配.
      */
-    private long providerForSearch(final String search, final String family, final boolean crafting) {
+    private long providerForSearch(final String search, final String family, final boolean crafting,
+        final ItemStack pattern) {
+        this.lastSearchMatches = 0;
         if (this.providerTracker == null) {
             return -1;
         }
@@ -2966,7 +2988,8 @@ public class ContainerWcwt extends ContainerPatternTerm {
             if (crafting != tracker.isCraftingPatternProvider()) {
                 continue;
             }
-            final int free = freeSlots(tracker);
+            if (!tracker.online()) continue;
+            final int free = freeSlots(tracker, pattern);
             if (free <= 0) {
                 continue;
             }
@@ -2982,26 +3005,27 @@ public class ContainerWcwt extends ContainerPatternTerm {
                     byFamily = tracker.id();
                     byFamilyFree = free;
                 }
-            } else if (!needle.isEmpty() && nameMatches(tracker.name(), needle)) {
-                byNameMatches++;
-                if (free > byNameFree) {
-                    byName = tracker.id();
-                    byNameFree = free;
+            } else if (!needle.isEmpty() && (family.isEmpty() || machineFamily(tracker.name()).isEmpty())
+                && nameMatches(tracker.name(), needle)) {
+                    byNameMatches++;
+                    if (free > byNameFree) {
+                        byName = tracker.id();
+                        byNameFree = free;
+                    }
                 }
-            }
         }
         this.lastSearchMatches = crafting ? craftingMatches : byFamilyMatches > 0 ? byFamilyMatches : byNameMatches;
         return crafting ? craftingTarget : byFamily >= 0 ? byFamily : byName;
     }
 
     /** How many pattern slots a provider still has empty. */
-    private static int freeSlots(final PatternProviderTracker.Tracker tracker) {
+    private static int freeSlots(final PatternProviderTracker.Tracker tracker, final ItemStack pattern) {
         if (tracker == null) {
             return 0;
         }
         int free = 0;
         for (int i = 0; i < tracker.numSlots() && i < tracker.slotCount(); i++) {
-            if (tracker.stack(i) == null) {
+            if (tracker.stack(i) == null && tracker.isItemValid(i, pattern)) {
                 free++;
             }
         }
@@ -3093,12 +3117,24 @@ public class ContainerWcwt extends ContainerPatternTerm {
     }
 
     /** The provider's first empty pattern slot, or {@code -1} when it has none. */
-    private static int firstSlot(final PatternProviderTracker.Tracker tracker) {
+    private boolean writeUpload(final PatternProviderTracker.Tracker tracker, final int slot, final ItemStack pattern) {
+        if (!tracker.online() || !tracker.shouldDisplay()
+            || slot < 0
+            || slot >= tracker.numSlots()
+            || slot >= tracker.slotCount()
+            || tracker.stack(slot) != null
+            || !tracker.isItemValid(slot, pattern)) return false;
+        tracker.set(slot, pattern.copy(), serverPlayer());
+        final ItemStack stored = tracker.stack(slot);
+        return stored != null && stored.stackSize == pattern.stackSize && Platform.isSameItemPrecise(stored, pattern);
+    }
+
+    private static int firstSlot(final PatternProviderTracker.Tracker tracker, final ItemStack pattern) {
         if (tracker == null) {
             return -1;
         }
         for (int i = 0; i < tracker.numSlots() && i < tracker.slotCount(); i++) {
-            if (tracker.stack(i) == null) {
+            if (tracker.stack(i) == null && tracker.isItemValid(i, pattern)) {
                 return i;
             }
         }
@@ -3690,6 +3726,14 @@ public class ContainerWcwt extends ContainerPatternTerm {
      */
     public boolean circuitAlwaysOne() {
         return this.wcwt == null || this.wcwt.isCircuitAlwaysOne();
+    }
+
+    public boolean gtRecipeProbe() {
+        return this.wcwt != null && this.wcwt.isGtRecipeProbe();
+    }
+
+    public void setGtRecipeProbe(final boolean enabled) {
+        if (this.wcwt != null) this.wcwt.setGtRecipeProbe(enabled);
     }
 
     public boolean stashAmbiguousUpload() {

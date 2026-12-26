@@ -18,6 +18,12 @@ public class PacketVajraMode implements IMessage {
     public static final int MODE_SPEED = 0;
     public static final int MODE_SILK = 1;
     public static final int MODE_FORTUNE = 2;
+    public static final int MODE_CHAIN = 3;
+    public static final int MODE_LIMIT = 4;
+    public static final int MODE_DIAGONAL = 5;
+    public static final int SPEED_UP = 6;
+    public static final int SPEED_DOWN = 7;
+    public static final int LIMIT_DOWN = 8;
 
     private int mode;
 
@@ -43,6 +49,16 @@ public class PacketVajraMode implements IMessage {
         public IMessage onMessage(final PacketVajraMode message, final MessageContext ctx) {
             final EntityPlayerMP player = ctx.getServerHandler().playerEntity;
             if (player == null) return null;
+            if (message.mode >= 32 && message.mode < 50) {
+                int slot = (message.mode - 32) / 2;
+                final ItemStack tool = player.getHeldItem();
+                if (slot == player.inventory.currentItem && tool != null && tool.getItem() instanceof ItemVajra) {
+                    ItemVajra.changeShape(tool, (message.mode & 1) == 0 ? 1 : -1);
+                    player.inventory.markDirty();
+                    player.inventoryContainer.detectAndSendChanges();
+                }
+                return null;
+            }
             ItemStack held = player.getHeldItem();
             if (held == null || !(held.getItem() instanceof ItemVajra)) return null;
             final ItemVajra vajra = (ItemVajra) held.getItem();
@@ -68,8 +84,22 @@ public class PacketVajraMode implements IMessage {
                             "vajra.message.fortune",
                             ItemVajra.stateName(ItemVajra.isFortune(held))));
                     break;
-                default:
+                case MODE_CHAIN:
+                    ItemVajra.toggleChain(held);
                     break;
+                case SPEED_UP:
+                case SPEED_DOWN:
+                    vajra.stepToolSpeed(held, message.mode == SPEED_UP);
+                    break;
+                case MODE_LIMIT:
+                case LIMIT_DOWN:
+                    vajra.stepChainLimit(held, message.mode == MODE_LIMIT);
+                    break;
+                case MODE_DIAGONAL:
+                    ItemVajra.toggleDiagonal(held);
+                    break;
+                default:
+                    return null;
             }
             return null;
         }

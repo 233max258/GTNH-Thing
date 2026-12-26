@@ -31,7 +31,18 @@ public final class VajraKeys {
         Keyboard.KEY_V,
         "key.categories.gtnhthing");
 
+    public static final KeyBinding configKey = new KeyBinding(
+        "key.vajra.config",
+        Keyboard.KEY_G,
+        "key.categories.gtnhthing");
+
     public void register() {
+        final VajraSelection selection = new VajraSelection();
+        net.minecraftforge.common.MinecraftForge.EVENT_BUS.register(selection);
+        FMLCommonHandler.instance()
+            .bus()
+            .register(selection);
+        ClientRegistry.registerKeyBinding(configKey);
         ClientRegistry.registerKeyBinding(vajraKey);
         ClientRegistry.registerKeyBinding(modeKey);
         FMLCommonHandler.instance()
@@ -47,9 +58,15 @@ public final class VajraKeys {
 
         Minecraft mc = Minecraft.getMinecraft();
         EntityPlayer player = mc.thePlayer;
-        if (player == null) return;
+        final boolean configure = configKey.isPressed() || (configKey.getKeyCode() > 0 && Keyboard.getEventKeyState()
+            && Keyboard.getEventKey() == configKey.getKeyCode());
+        if (player == null || mc.currentScreen != null) return;
         ItemStack held = player.getHeldItem();
         if (held == null || !(held.getItem() instanceof ItemVajra)) return;
+        if (configure && !Keyboard.isRepeatEvent()) {
+            mc.displayGuiScreen(new GuiVajraSettings(player.inventory.currentItem, held.getItem()));
+            return;
+        }
 
         if (speedPressed) {
             boolean shift = Keyboard.isKeyDown(Keyboard.KEY_LSHIFT) || Keyboard.isKeyDown(Keyboard.KEY_RSHIFT);

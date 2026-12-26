@@ -221,10 +221,14 @@ public final class EcoIntegration {
             }
             final ItemStack single = pattern.copy();
             single.stackSize = 1;
-            if (!slots.accepts(selected.freeSlot, single)) {
+            if (selected.freeSlot >= slots.size() || slots.get(selected.freeSlot) != null
+                || !slots.accepts(selected.freeSlot, single)) {
                 return false;
             }
             slots.set(selected.freeSlot, single);
+            final ItemStack stored = slots.get(selected.freeSlot);
+            if (stored == null || stored.stackSize != 1 || !appeng.util.Platform.isSameItemPrecise(stored, pattern))
+                return false;
             slots.changed();
             return true;
         }

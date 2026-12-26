@@ -47,7 +47,30 @@ import ic2.api.tile.IWrenchable;
  * 精准模式用 [Shift+V] 切换（1.7.10 潜行右键会被机器 GUI 抢走，改用独立按键），
  * 并保留 GTO 的「按 J 调整挖掘速度」特性（Shift+J 改为切换时运，因为 1.7.10 没有 Apotheosis 矿工热忱）。
  */
-public class ItemVajra extends ItemTool implements IElectricItem, IToolHammer {
+public class ItemVajra extends ItemTool implements IElectricItem, IToolHammer, appeng.api.features.INetworkEncodable {
+
+    @Override
+    public String getEncryptionKey(ItemStack stack) {
+        return stack.hasTagCompound() ? stack.getTagCompound()
+            .getString("VajraMeLink") : "";
+    }
+
+    @Override
+    public void setEncryptionKey(ItemStack stack, String key, String name) {
+        if (key == null || key.isEmpty()) tag(stack).removeTag("VajraMeLink");
+        else tag(stack).setString("VajraMeLink", key);
+    }
+
+    public static int shape(ItemStack stack) {
+        int value = stack.hasTagCompound() ? stack.getTagCompound()
+            .getInteger("VajraShape") : 0;
+        return value >= 0 && value < 3 ? value : 0;
+    }
+
+    public static void changeShape(ItemStack stack, int direction) {
+        tag(stack).setInteger("VajraShape", (shape(stack) + direction + 3) % 3);
+        tag(stack).setBoolean("VajraChain", true);
+    }
 
     public static final int BASE_COST = 3333;
     /** 扳手 / 剪线钳动作耗电（比破方块便宜得多） */
@@ -101,7 +124,7 @@ public class ItemVajra extends ItemTool implements IElectricItem, IToolHammer {
         this.setMaxDamage(0);
         this.setNoRepair();
         this.setMaxStackSize(1);
-        this.setCreativeTab(CreativeTabs.tabTools);
+        this.setCreativeTab(com.gtnhthing.SeriesTab.VAJRA);
         this.setHarvestLevel("pickaxe", harvestLevel);
         this.setHarvestLevel("shovel", harvestLevel);
         this.setHarvestLevel("axe", harvestLevel);
@@ -116,6 +139,51 @@ public class ItemVajra extends ItemTool implements IElectricItem, IToolHammer {
             stack.stackTagCompound = new NBTTagCompound();
         }
         return stack.stackTagCompound;
+    }
+
+    public int maxChain() {
+        return this == com.gtnhthing.vajra.VajraMod.vajraNaquadria ? 1024
+            : this == com.gtnhthing.vajra.VajraMod.vajraIridiosmium ? 256 : 64;
+    }
+
+    public int chainLimit(ItemStack stack) {
+        int limit = tag(stack).getInteger("VajraChainLimit");
+        return limit >= 8 && limit <= maxChain() && Integer.bitCount(limit) == 1 ? limit : 8;
+    }
+
+    public void stepChainLimit(ItemStack stack, boolean increase) {
+        int limit = chainLimit(stack);
+        int next = increase ? Math.min(maxChain(), limit * 2) : Math.max(8, limit / 2);
+        if (next != limit) tag(stack).setInteger("VajraChainLimit", next);
+    }
+
+    public void stepToolSpeed(ItemStack stack, boolean increase) {
+        final float current = getToolSpeed(stack);
+        for (int i = 0; i < speedSteps.length; i++) {
+            float step = speedSteps[increase ? i : speedSteps.length - 1 - i];
+            if (increase ? step > current : step < current) {
+                tag(stack).setFloat(KEY_SPEED, step);
+                return;
+            }
+        }
+    }
+
+    public static boolean chainEnabled(ItemStack stack) {
+        return stack.hasTagCompound() && stack.getTagCompound()
+            .getBoolean("VajraChain");
+    }
+
+    public static boolean diagonal(ItemStack stack) {
+        return stack.hasTagCompound() && stack.getTagCompound()
+            .getBoolean("VajraDiagonal");
+    }
+
+    public static void toggleChain(ItemStack stack) {
+        tag(stack).setBoolean("VajraChain", !chainEnabled(stack));
+    }
+
+    public static void toggleDiagonal(ItemStack stack) {
+        tag(stack).setBoolean("VajraDiagonal", !diagonal(stack));
     }
 
     public float getToolSpeed(ItemStack stack) {
@@ -196,7 +264,10 @@ public class ItemVajra extends ItemTool implements IElectricItem, IToolHammer {
     @Override
     public boolean onBlockDestroyed(ItemStack stack, World world, Block block, int x, int y, int z,
         EntityLivingBase entity) {
-        ElectricItem.manager.use(stack, BASE_COST, entity);
+        if (ElectricItem.manager.use(stack, BASE_COST, entity) && !world.isRemote
+            && entity instanceof net.minecraft.entity.player.EntityPlayerMP player) {
+            VajraChain.start(player, stack, world, block, x, y, z);
+        }
         return true;
     }
 
@@ -475,6 +546,19 @@ public class ItemVajra extends ItemTool implements IElectricItem, IToolHammer {
         if (breakUnbreakable) {
             tooltip.add(EnumChatFormatting.LIGHT_PURPLE + StatCollector.translateToLocal("vajra.tooltip.bedrock"));
         }
+        tooltip.add(StatCollector.translateToLocalFormatted("vajra.gui.chain", stateName(chainEnabled(stack))));
+        tooltip.add(
+            EnumChatFormatting.AQUA + StatCollector.translateToLocalFormatted(
+                "vajra.gui.key",
+                net.minecraft.client.settings.GameSettings
+                    .getKeyDisplayString(com.gtnhthing.vajra.proxy.VajraKeys.configKey.getKeyCode())));
+        tooltip.add(
+            EnumChatFormatting.AQUA + StatCollector.translateToLocalFormatted(
+                "vajra.shape.hint",
+                StatCollector.translateToLocal("vajra.shape." + shape(stack))));
+        tooltip.add(
+            StatCollector
+                .translateToLocal(getEncryptionKey(stack).isEmpty() ? "vajra.me.unlinked" : "vajra.me.linked"));
         tooltip.add(EnumChatFormatting.GRAY + StatCollector.translateToLocal("vajra.tooltip.key_hint"));
         tooltip.add(EnumChatFormatting.GRAY + StatCollector.translateToLocal("vajra.tooltip.tools"));
     }

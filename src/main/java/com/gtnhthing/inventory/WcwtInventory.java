@@ -146,6 +146,8 @@ public class WcwtInventory extends BaseWirelessInventory
     private boolean stashAmbiguous;
     /** WTCT's "编码时把热锭编成冷却好的锭": an encode writes the cooled ingot for every hot one. */
     private boolean hotIngotToCold;
+    private static final String GT_RECIPE_PROBE_NBT = "wcwtGtRecipeProbe";
+    private boolean gtRecipeProbe;
     private final WirelessTerminalViewCells viewCells;
     /** 流体通道的监视器缓存，见 {@link #fluidMonitor()}。 */
     private IMEMonitor<IAEFluidStack> fluidMonitor;
@@ -257,6 +259,7 @@ public class WcwtInventory extends BaseWirelessInventory
                 .getBoolean(CRAFT_IF_MISSING_NBT);
             this.circuitAlwaysOne = flag(is.getTagCompound(), CIRCUIT_ALWAYS_ONE_NBT, true);
             this.stashAmbiguous = flag(is.getTagCompound(), STASH_AMBIGUOUS_NBT, false);
+            this.gtRecipeProbe = flag(is.getTagCompound(), GT_RECIPE_PROBE_NBT, false);
             this.hotIngotToCold = flag(is.getTagCompound(), HOT_INGOT_TO_COLD_NBT, false);
         }
         readCraftingGrid();
@@ -751,11 +754,19 @@ public class WcwtInventory extends BaseWirelessInventory
         this.saveEncodingFlags();
     }
 
+    public boolean isGtRecipeProbe() {
+        return this.gtRecipeProbe;
+    }
+
+    public void setGtRecipeProbe(final boolean enabled) {
+        this.gtRecipeProbe = enabled;
+        this.saveEncodingFlags();
+    }
+
     private void saveEncodingFlags() {
+        if (!this.target.hasTagCompound()) this.target.setTagCompound(new NBTTagCompound());
         final NBTTagCompound root = this.target.getTagCompound();
-        if (root == null) {
-            return;
-        }
+        root.setBoolean(GT_RECIPE_PROBE_NBT, this.gtRecipeProbe);
         root.setBoolean(CIRCUIT_ALWAYS_ONE_NBT, this.circuitAlwaysOne);
         root.setBoolean(STASH_AMBIGUOUS_NBT, this.stashAmbiguous);
         root.setBoolean(HOT_INGOT_TO_COLD_NBT, this.hotIngotToCold);

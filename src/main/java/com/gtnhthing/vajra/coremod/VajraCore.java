@@ -20,7 +20,7 @@ import cpw.mods.fml.relauncher.IFMLLoadingPlugin;
  */
 @IFMLLoadingPlugin.Name("VajraCore")
 @IFMLLoadingPlugin.MCVersion("1.7.10")
-@IFMLLoadingPlugin.TransformerExclusions("com.gtnhthing.vajra.coremod")
+@IFMLLoadingPlugin.TransformerExclusions("com.gtnhthing.vajra.coremod.VajraCore")
 public class VajraCore implements IFMLLoadingPlugin, IEarlyMixinLoader {
 
     @Override

@@ -17,7 +17,6 @@ import appeng.api.AEApi;
 import appeng.api.implementations.guiobjects.IGuiItem;
 import appeng.api.implementations.guiobjects.IGuiItemObject;
 import appeng.api.networking.IGridNode;
-import appeng.core.CreativeTab;
 import appeng.core.localization.PlayerMessages;
 import cpw.mods.fml.common.registry.GameRegistry;
 
@@ -53,7 +52,7 @@ public class ItemWcwt extends ItemBaseWirelessTerminal implements IGuiItem {
 
     public ItemWcwt register() {
         GameRegistry.registerItem(this, NAME, GTNHThing.MODID);
-        setCreativeTab(CreativeTab.instance);
+        setCreativeTab(com.gtnhthing.SeriesTab.TERMINAL);
         return this;
     }
 

@@ -85,13 +85,16 @@ public class TilePigmeeSynthesisStation extends TileEntity implements ICraftingT
     /** 六邻里的非 ME 存储：物品容器和/或流体储罐。 */
     public List<Neighbor> getNeighbors() {
         final List<Neighbor> result = new ArrayList<Neighbor>(6);
-        if (this.worldObj == null) {
+        if (this.worldObj == null || this.isInvalid()) {
             return result;
         }
         for (final ForgeDirection side : ForgeDirection.VALID_DIRECTIONS) {
-            final TileEntity te = this.worldObj
-                .getTileEntity(this.xCoord + side.offsetX, this.yCoord + side.offsetY, this.zCoord + side.offsetZ);
-            if (te == null || te == this) {
+            final int x = this.xCoord + side.offsetX;
+            final int y = this.yCoord + side.offsetY;
+            final int z = this.zCoord + side.offsetZ;
+            if (!this.worldObj.blockExists(x, y, z)) continue;
+            final TileEntity te = this.worldObj.getTileEntity(x, y, z);
+            if (te == null || te == this || te.isInvalid()) {
                 continue;
             }
             // ME 存储（接口、驱动器、ME 箱子、存储总线所在的线缆等）全部排除。
@@ -184,6 +187,10 @@ public class TilePigmeeSynthesisStation extends TileEntity implements ICraftingT
             return;
         }
         this.pollTimer = 0;
+        refreshStorage();
+    }
+
+    public void refreshStorage() {
         if (this.itemMonitor.hasListeners()) {
             this.itemMonitor.pollChanges();
         }

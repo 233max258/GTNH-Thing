@@ -30,6 +30,12 @@ public class VajraMod {
 
     public static void preInit() {
         NetworkHandler.init();
+        final var chain = new com.gtnhthing.vajra.common.item.VajraChain();
+        cpw.mods.fml.common.FMLCommonHandler.instance()
+            .bus()
+            .register(chain);
+        net.minecraftforge.common.MinecraftForge.EVENT_BUS.register(chain);
+        net.minecraftforge.common.MinecraftForge.EVENT_BUS.register(new com.gtnhthing.vajra.common.item.VajraDrops());
         // 档位数值：攻击 / 采集等级 / 容量 EU / 传输上限 EU / 最大速度 / 速度档 / 可破不可破坏方块
         vajraDarkSteel = new ItemVajra(
             "vajra_dark_steel",

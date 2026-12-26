@@ -20,7 +20,6 @@ import appeng.util.IterationCounter;
  */
 public class StationMonitor<T extends IAEStack<T>> extends MEMonitorHandler<T> {
 
-    private int listeners;
     private IItemList<T> lastSnapshot;
 
     public StationMonitor(final IMEInventoryHandler<T> handler) {
@@ -30,25 +29,30 @@ public class StationMonitor<T extends IAEStack<T>> extends MEMonitorHandler<T> {
     @Override
     @SuppressWarnings("rawtypes")
     public void addListener(final IMEMonitorHandlerReceiver l, final Object verificationToken) {
+        // No polling occurs while closed. Invalidate AE2's separate cached list before the first
+        // inventory packet, and keep the existing baseline when another viewer joins.
+        if (hasListeners()) {
+            pollChanges();
+        } else {
+            this.hasChanged = true;
+            this.lastSnapshot = (IItemList<T>) getStackType().createList();
+            for (final T stack : getStorageList()) this.lastSnapshot.add(stack.copy());
+        }
         super.addListener(l, verificationToken);
-        this.listeners++;
-        this.lastSnapshot = null;
     }
 
     @Override
     @SuppressWarnings("rawtypes")
     public void removeListener(final IMEMonitorHandlerReceiver l) {
         super.removeListener(l);
-        if (this.listeners > 0) {
-            this.listeners--;
-        }
-        if (this.listeners == 0) {
+        if (!hasListeners()) {
             this.lastSnapshot = null;
+            this.hasChanged = true;
         }
     }
 
     public boolean hasListeners() {
-        return this.listeners > 0;
+        return getListeners().hasNext();
     }
 
     /**
@@ -56,7 +60,17 @@ public class StationMonitor<T extends IAEStack<T>> extends MEMonitorHandler<T> {
      * {@code ContainerMEMonitorable}）收到后会把绝对值写回客户端列表。
      */
     public void pollChanges() {
-        if (this.listeners <= 0) {
+        pollChanges(new BaseActionSource());
+    }
+
+    @Override
+    protected void postChangesToListeners(final Iterable<IAEStack<?>> changes, final BaseActionSource source) {
+        this.hasChanged = true;
+        pollChanges(source);
+    }
+
+    private void pollChanges(final BaseActionSource source) {
+        if (!hasListeners()) {
             return;
         }
         final IItemList<T> now = (IItemList<T>) getStackType().createList();
@@ -85,7 +99,7 @@ public class StationMonitor<T extends IAEStack<T>> extends MEMonitorHandler<T> {
         }
         this.lastSnapshot = now;
         if (!diffs.isEmpty()) {
-            notifyListenersOfChange(diffs, new BaseActionSource());
+            notifyListenersOfChange(diffs, source);
         }
     }
 }

@@ -13,7 +13,8 @@
     "EcoWorkstationOverlayMixin",
     "NeiItemHistoryMixin",
     "NeiBookmarkHistoryMixin",
-    "NeiStockMixin"
+    "NeiStockMixin",
+    "NeiStockButtonMixin"
   ],
   "server": []
 }

@@ -3,6 +3,7 @@ package com.gtnhthing.pigmee.storage;
 import java.util.IdentityHashMap;
 
 import net.minecraft.inventory.IInventory;
+import net.minecraft.inventory.ISidedInventory;
 import net.minecraft.item.ItemStack;
 
 import com.gtnhthing.pigmee.TilePigmeeSynthesisStation;
@@ -28,6 +29,20 @@ public class StationItemHandler implements IMEInventoryHandler<IAEItemStack> {
         this.host = host;
     }
 
+    private static int[] slots(IInventory inv, int side) {
+        final int size = inv.getSizeInventory();
+        if (inv instanceof ISidedInventory sided) {
+            int[] exposed = sided.getAccessibleSlotsFromSide(side);
+            return exposed == null ? new int[0]
+                : java.util.Arrays.stream(exposed)
+                    .filter(i -> i >= 0 && i < size)
+                    .distinct()
+                    .toArray();
+        }
+        return java.util.stream.IntStream.range(0, size)
+            .toArray();
+    }
+
     @Override
     public IAEItemStack injectItems(final IAEItemStack input, final Actionable mode, final BaseActionSource src) {
         if (input == null || input.getStackSize() <= 0) {
@@ -45,9 +60,11 @@ public class StationItemHandler implements IMEInventoryHandler<IAEItemStack> {
             }
             seen.put(neighbor.inventory, Boolean.TRUE);
             final IInventory inv = neighbor.inventory;
-            final int size = inv.getSizeInventory();
-            for (int slot = 0; slot < size && remaining > 0; slot++) {
+            final int side = neighbor.neighborSide.ordinal();
+            for (int slot : slots(inv, side)) {
+                if (remaining <= 0) break;
                 final ItemStack current = inv.getStackInSlot(slot);
+                if (inv instanceof ISidedInventory sided && !sided.canInsertItem(slot, toInsert, side)) continue;
                 final int limit = Math.min(toInsert.getMaxStackSize(), inv.getInventoryStackLimit());
                 if (current == null) {
                     if (!inv.isItemValidForSlot(slot, toInsert)) {
@@ -109,12 +126,14 @@ public class StationItemHandler implements IMEInventoryHandler<IAEItemStack> {
             }
             seen.put(neighbor.inventory, Boolean.TRUE);
             final IInventory inv = neighbor.inventory;
-            final int size = inv.getSizeInventory();
-            for (int slot = 0; slot < size && remaining > 0; slot++) {
+            final int side = neighbor.neighborSide.ordinal();
+            for (int slot : slots(inv, side)) {
+                if (remaining <= 0) break;
                 final ItemStack current = inv.getStackInSlot(slot);
                 if (current == null || current.stackSize <= 0) {
                     continue;
                 }
+                if (inv instanceof ISidedInventory sided && !sided.canExtractItem(slot, current, side)) continue;
                 if (!Platform.isSameItemPrecise(current, wanted)) {
                     continue;
                 }
@@ -149,10 +168,11 @@ public class StationItemHandler implements IMEInventoryHandler<IAEItemStack> {
             }
             seen.put(neighbor.inventory, Boolean.TRUE);
             final IInventory inv = neighbor.inventory;
-            final int size = inv.getSizeInventory();
-            for (int slot = 0; slot < size; slot++) {
+            final int side = neighbor.neighborSide.ordinal();
+            for (int slot : slots(inv, side)) {
                 final ItemStack stack = inv.getStackInSlot(slot);
-                if (stack == null) {
+                if (stack == null
+                    || (inv instanceof ISidedInventory sided && !sided.canExtractItem(slot, stack, side))) {
                     continue;
                 }
                 final IAEItemStack aeStack = AEItemStack.create(stack);

@@ -21,7 +21,6 @@ import appeng.api.AEApi;
 import appeng.api.config.Upgrades;
 import appeng.api.parts.IPart;
 import appeng.api.parts.IPartItem;
-import appeng.core.CreativeTab;
 import cpw.mods.fml.common.registry.GameRegistry;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
@@ -189,7 +188,7 @@ public class ItemExBusPart extends appeng.items.AEBaseItem implements IPartItem 
 
     public ItemExBusPart register() {
         GameRegistry.registerItem(this, "ex_io_bus", GTNHThing.MODID);
-        setCreativeTab(CreativeTab.instance);
+        setCreativeTab(com.gtnhthing.SeriesTab.BUSES);
         return this;
     }
 }

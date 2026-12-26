@@ -70,10 +70,14 @@ public class ContainerPigmeeSynthesisStation extends ContainerCraftingTerm {
 
     @Override
     public void detectAndSendChanges() {
-        super.detectAndSendChanges();
-        if (Platform.isServer() && this.station != null && !this.station.isInvalid()) {
-            this.hasStorage = this.station.hasAdjacentStorage();
+        if (Platform.isServer() && this.station != null) {
+            final boolean connected = !this.station.isInvalid() && this.station.hasAdjacentStorage();
+            if (this.hasStorage != connected) {
+                this.hasStorage = connected;
+                this.station.refreshStorage();
+            }
         }
+        super.detectAndSendChanges();
     }
 
     @Override

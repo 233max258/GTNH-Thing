@@ -107,9 +107,10 @@ public class GuiWcwtSettings extends GuiScreen {
     private static final int ROW_EXPAND_TOOLKIT = 8;
     private static final int ROW_TOOLKIT_HOTBARS = 9;
     private static final int ROW_CIRCUIT_ALWAYS_ONE = 10;
-    private static final int ROW_STASH_AMBIGUOUS = 11;
-    private static final int ROW_HOT_INGOT_TO_COLD = 12;
-    private static final int ROWS = 13;
+    private static final int ROW_GT_RECIPE_PROBE = 11;
+    private static final int ROW_STASH_AMBIGUOUS = 12;
+    private static final int ROW_HOT_INGOT_TO_COLD = 13;
+    private static final int ROWS = 14;
     /** {@code layoutSettings}: the section headers sit before these two rows. */
     private static final int MAGNET_SECTION_START = ROW_MAGNET;
     private static final int OTHER_SECTION_START = ROW_UPLOAD_FALLBACK;
@@ -119,8 +120,8 @@ public class GuiWcwtSettings extends GuiScreen {
         "gui.gtnhthing.settings.pickup_to_me", "gui.gtnhthing.settings.upload_fallback",
         "gui.gtnhthing.settings.multiplier_editor", "gui.gtnhthing.settings.auto_workspace",
         "gui.gtnhthing.settings.expand_toolkit", "gui.gtnhthing.settings.toolkit_hotbars",
-        "gui.gtnhthing.settings.circuit_always_one", "gui.gtnhthing.settings.stash_ambiguous",
-        "gui.gtnhthing.settings.hot_ingot_to_cold" };
+        "gui.gtnhthing.settings.circuit_always_one", "gui.gtnhthing.settings.gt_recipe_probe",
+        "gui.gtnhthing.settings.stash_ambiguous", "gui.gtnhthing.settings.hot_ingot_to_cold" };
 
     private final GuiWcwt parent;
     private final ContainerWcwt container;
@@ -381,7 +382,7 @@ public class GuiWcwtSettings extends GuiScreen {
             case ROW_PICK_BLOCK, ROW_RESTOCK, ROW_MULTIPLIER_EDITOR -> true;
             case ROW_CRAFT_IF_MISSING -> this.container != null && this.container.pickBlockEnabled();
             case ROW_MAGNET, ROW_PICKUP_TO_ME -> magnetCard;
-            case ROW_CIRCUIT_ALWAYS_ONE, ROW_STASH_AMBIGUOUS, ROW_HOT_INGOT_TO_COLD -> true;
+            case ROW_CIRCUIT_ALWAYS_ONE, ROW_GT_RECIPE_PROBE, ROW_STASH_AMBIGUOUS, ROW_HOT_INGOT_TO_COLD -> true;
             default -> false;
         };
     }
@@ -400,6 +401,7 @@ public class GuiWcwtSettings extends GuiScreen {
             case ROW_PICKUP_TO_ME -> (mode & 2) != 0;
             case ROW_MULTIPLIER_EDITOR -> WcwtClientConfig.patternMultiplierApplyToEditorProcessing();
             case ROW_CIRCUIT_ALWAYS_ONE -> this.container.circuitAlwaysOne();
+            case ROW_GT_RECIPE_PROBE -> this.container.gtRecipeProbe();
             case ROW_STASH_AMBIGUOUS -> this.container.stashAmbiguousUpload();
             case ROW_HOT_INGOT_TO_COLD -> this.container.hotIngotToCold();
             default -> false;
@@ -457,6 +459,11 @@ public class GuiWcwtSettings extends GuiScreen {
                 final boolean on = !this.container.circuitAlwaysOne();
                 com.gtnhthing.network.WcwtNetwork.send("Settings.CircuitAlwaysOne", on ? 1 : 0);
                 this.container.setCircuitAlwaysOne(on);
+            }
+            case ROW_GT_RECIPE_PROBE -> {
+                final boolean on = !this.container.gtRecipeProbe();
+                com.gtnhthing.network.WcwtNetwork.send("Settings.GtRecipeProbe", on ? 1 : 0);
+                this.container.setGtRecipeProbe(on);
             }
             case ROW_STASH_AMBIGUOUS -> {
                 final boolean on = !this.container.stashAmbiguousUpload();
