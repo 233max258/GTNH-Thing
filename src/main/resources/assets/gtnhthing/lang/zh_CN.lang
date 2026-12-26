@@ -243,3 +243,39 @@ vajra.gui.hint=潜行单挖 · 上限含首块 · 每块 3333 EU
 vajra.gui.key=按 [%s] 打开金刚杵设置
 key.vajra.mode=金刚杵模式键
 vajra.rec.scythe.page.0=你曾在噩梦中见过这东西。被它的影像攫住，你造出了一模一样的复制品——它没有实感，不属于这个世界。你的疯狂还能把你带到多远，连你自己都不知道。每一次挥砍都会撕裂血肉，并把一道能量脉冲从敌人身上弹向另一个敌人，直到再没有谁站着。就像制造它的那把虚空锄一样，它会自行修复。
+
+# EIO 导管优化（EnderIO 2.10.56）
+key.gtnhthing.eioTune=打开 EIO 导管优化面板
+gui.gtnhthing.eio.title=EIO 导管优化 - %s
+gui.gtnhthing.eio.side.down=下面
+gui.gtnhthing.eio.side.up=上面
+gui.gtnhthing.eio.side.north=北面
+gui.gtnhthing.eio.side.south=南面
+gui.gtnhthing.eio.side.west=西面
+gui.gtnhthing.eio.side.east=东面
+gui.gtnhthing.eio.empty=这一面没有可优化的 EnderIO 导管
+gui.gtnhthing.eio.type.item=物品导管
+gui.gtnhthing.eio.type.fluid=流体导管
+gui.gtnhthing.eio.type.gas=化学品导管
+gui.gtnhthing.eio.interval.label=抽取间隔: %s
+gui.gtnhthing.eio.interval.native=原生节流
+gui.gtnhthing.eio.interval.ticks=%s tick
+gui.gtnhthing.eio.interval.disabled=已禁用
+gui.gtnhthing.eio.sleep.on=智能休眠：开
+gui.gtnhthing.eio.sleep.off=智能休眠：关
+gui.gtnhthing.eio.math.on=数学均分：开
+gui.gtnhthing.eio.math.off=数学均分：关
+gui.gtnhthing.eio.hint.interval=§7间隔 0 = 原生节流；开启原生限制时物品最低 10 tick（Shift 步进 10）
+gui.gtnhthing.eio.hint.sleep=§7智能休眠关：严格按设定间隔重试，不再退避
+gui.gtnhthing.eio.hint.math=§7数学均分：同一次抽取平均分给所有有效输出
+gui.gtnhthing.eio.done=完成
+gui.gtnhthing.eio.not_conduit=请对准一个 EnderIO 导管
+gtnhthing.config.eio=EIO 导管优化
+gtnhthing.config.eio.itemFreq=启用物品导管自定义抽取间隔
+gtnhthing.config.eio.fluidFreq=启用流体导管自定义抽取间隔
+gtnhthing.config.eio.gasFreq=启用化学品导管自定义抽取间隔
+gtnhthing.config.eio.restrict=自定义间隔不得快于原生节流（物品 10 tick，流体/气体 1 tick）
+gtnhthing.config.eio.sleepToggle=显示智能休眠开关（关闭后强制开启）
+gtnhthing.config.eio.itemMaxSleep=物品导管最大休眠 tick（0 = 不休眠）
+gtnhthing.config.eio.fluidMaxSleep=流体导管最大休眠 tick（0 = 不休眠）
+gtnhthing.config.eio.gasMaxSleep=化学品导管最大休眠 tick（0 = 不休眠）

@@ -10,6 +10,13 @@ dependencies {
         transitive = false
     }
 
+    // ---- EnderIO 导管优化（GTNH 2.9.x 自带 EnderIO 2.10.56）-------------------------------
+    // 只用于 Mixin 定位 1.7.10 EnderIO 的导管类；功能由本模组自己实现（不引入外部 1.21 代码）。
+    compileOnly("com.github.GTNewHorizons:EnderIO:2.10.56:dev") { transitive = false }
+    compileOnly("com.github.GTNewHorizons:EnderCore:0.5.15:dev") { transitive = false }
+    devOnlyNonPublishable("com.github.GTNewHorizons:EnderIO:2.10.56:dev") { transitive = false }
+    devOnlyNonPublishable("com.github.GTNewHorizons:EnderCore:0.5.15:dev") { transitive = false }
+
     // 唯一核心依赖：AE2 GTNH fork（与实例 2.9.0 内的 rv3-beta-1095 对齐）
     api("com.github.GTNewHorizons:Applied-Energistics-2-Unofficial:rv3-beta-1095-GTNH:dev")
 

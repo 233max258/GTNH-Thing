@@ -243,3 +243,39 @@ vajra.gui.hint=Sneak: single · First included · 3333 EU/block
 vajra.gui.key=Press [%s] for Vajra settings
 key.vajra.mode=Vajra Mode Key
 vajra.rec.scythe.page.0=You have seen this thing in your nightmares. Possessed by its image you have made an exact copy - it feels unreal, this thing does not belong to this world. How much further can you go with your insanity - you don't even know. Every strike tears flesh and sends a pulse of energy bouncing from foe to foe until none are left standing. Like the Void Hoe it was made from, it repairs itself.
+
+# EnderIO conduit optimizer
+key.gtnhthing.eioTune=Open EIO Conduit Optimizer
+gui.gtnhthing.eio.title=EIO Conduit Optimizer - %s
+gui.gtnhthing.eio.side.down=down
+gui.gtnhthing.eio.side.up=up
+gui.gtnhthing.eio.side.north=north
+gui.gtnhthing.eio.side.south=south
+gui.gtnhthing.eio.side.west=west
+gui.gtnhthing.eio.side.east=east
+gui.gtnhthing.eio.empty=No tunable EnderIO conduit on this face
+gui.gtnhthing.eio.type.item=Item Conduit
+gui.gtnhthing.eio.type.fluid=Fluid Conduit
+gui.gtnhthing.eio.type.gas=Gas Conduit
+gui.gtnhthing.eio.interval.label=Extract interval: %s
+gui.gtnhthing.eio.interval.native=Native pacing
+gui.gtnhthing.eio.interval.ticks=%s ticks
+gui.gtnhthing.eio.interval.disabled=Disabled
+gui.gtnhthing.eio.sleep.on=Smart Sleep: ON
+gui.gtnhthing.eio.sleep.off=Smart Sleep: OFF
+gui.gtnhthing.eio.math.on=Even Split: ON
+gui.gtnhthing.eio.math.off=Even Split: OFF
+gui.gtnhthing.eio.hint.interval=§70 = native pacing; with native limit items need at least 10 ticks (Shift = 10)
+gui.gtnhthing.eio.hint.sleep=§7Sleep OFF: retry at exactly the set interval, no backoff
+gui.gtnhthing.eio.hint.math=§7Even Split: one extraction is divided across all valid outputs
+gui.gtnhthing.eio.done=Done
+gui.gtnhthing.eio.not_conduit=Aim at an EnderIO conduit first
+gtnhthing.config.eio=EnderIO Conduit Optimizer
+gtnhthing.config.eio.itemFreq=Enable custom extraction interval for item conduits
+gtnhthing.config.eio.fluidFreq=Enable custom extraction interval for fluid conduits
+gtnhthing.config.eio.gasFreq=Enable custom extraction interval for gas conduits
+gtnhthing.config.eio.restrict=Do not allow custom intervals faster than native pacing (items 10 ticks, fluid/gas 1 tick)
+gtnhthing.config.eio.sleepToggle=Show the Smart Sleep toggle (when off, smart sleep is forced on)
+gtnhthing.config.eio.itemMaxSleep=Item conduit max sleep ticks (0 = never sleep)
+gtnhthing.config.eio.fluidMaxSleep=Fluid conduit max sleep ticks (0 = never sleep)
+gtnhthing.config.eio.gasMaxSleep=Gas conduit max sleep ticks (0 = never sleep)

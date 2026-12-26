@@ -47,6 +47,7 @@ public final class GTNHThingConfig {
     public static void load(final FMLPreInitializationEvent event) {
         config = new Configuration(event.getSuggestedConfigurationFile());
         config.load();
+        com.gtnhthing.eio.EioOptConfig.load(config);
         config.getCategory("buses")
             .setLanguageKey("gtnhthing.config.buses");
         busSpeed = config

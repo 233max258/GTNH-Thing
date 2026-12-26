@@ -8,7 +8,17 @@
     "conformVisibility": true
   },
   "package": "com.gtnhthing.coremod.mixin",
-  "mixins": [],
+  "mixins": [
+    "EioAbstractConduitMixin",
+    "EioAdvancedLiquidConduitMixin",
+    "EioEnderLiquidConduitMixin",
+    "EioGasConduitMixin",
+    "EioLiquidConduitMixin",
+    "EioNetworkedInventoryMixin",
+    "EioNetworkedInventoryTargetMixin",
+    "EioLiquidConduitAccessMixin",
+    "EioGasConduitAccessMixin"
+  ],
   "client": [
     "EcoWorkstationOverlayMixin",
     "NeiItemHistoryMixin",

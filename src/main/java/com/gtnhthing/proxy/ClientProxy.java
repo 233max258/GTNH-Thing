@@ -20,6 +20,9 @@ public class ClientProxy extends CommonProxy {
             .register(this);
         com.gtnhthing.pigmee.client.PigmeeClient.register();
         com.gtnhthing.client.WcwtKeys.register();
+        if (Loader.isModLoaded("EnderIO")) {
+            com.gtnhthing.eio.client.EioTuneKeys.register();
+        }
         // 1.21's pick-block mixin: middle-click a block the player does not carry and the terminal
         // may pull it out of the network. Runs from the world, so it is not part of the GUI code.
         com.gtnhthing.client.WcwtPickBlockHandler.register();

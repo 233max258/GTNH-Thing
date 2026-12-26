@@ -51,6 +51,22 @@ public final class WcwtNetwork {
         CHANNEL.registerMessage(PacketNeiStock.Handler.class, PacketNeiStock.class, 9, Side.SERVER);
         CHANNEL.registerMessage(PacketNeiStock.Receiver.class, PacketNeiStock.Reply.class, 10, Side.CLIENT);
         CHANNEL.registerMessage(PacketNeiRecipe.CraftReceiver.class, PacketNeiRecipe.CraftReply.class, 11, Side.CLIENT);
+        // EnderIO conduit optimizer: query/update go up, the authoritative snapshot comes back down.
+        CHANNEL.registerMessage(
+            com.gtnhthing.eio.network.PacketEioTuneQuery.Handler.class,
+            com.gtnhthing.eio.network.PacketEioTuneQuery.class,
+            12,
+            Side.SERVER);
+        CHANNEL.registerMessage(
+            com.gtnhthing.eio.network.PacketEioTuneUpdate.Handler.class,
+            com.gtnhthing.eio.network.PacketEioTuneUpdate.class,
+            13,
+            Side.SERVER);
+        CHANNEL.registerMessage(
+            com.gtnhthing.eio.network.PacketEioTuneState.Receiver.class,
+            com.gtnhthing.eio.network.PacketEioTuneState.class,
+            14,
+            Side.CLIENT);
         // The other direction only: provider positions live on the server, so the client asks and the
         // answer comes back here (1.21's highlight button needs AE2's block highlighter on the client).
     }
