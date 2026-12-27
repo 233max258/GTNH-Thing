@@ -69,6 +69,8 @@ public class PacketEioTuneState implements IMessage {
             mc.func_152344_a(() -> {
                 if (mc.currentScreen instanceof com.gtnhthing.eio.client.GuiEioConduitTuning) {
                     ((com.gtnhthing.eio.client.GuiEioConduitTuning) mc.currentScreen).applyState(message);
+                } else if (mc.currentScreen instanceof crazypants.enderio.conduit.gui.GuiExternalConnection) {
+                    com.gtnhthing.eio.client.EioConduitPanel.applyState(message);
                 }
             });
             return null;

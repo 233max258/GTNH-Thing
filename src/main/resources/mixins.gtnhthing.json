@@ -25,7 +25,9 @@
     "NeiBookmarkHistoryMixin",
     "NeiStockMixin",
     "NeiStockButtonMixin",
-    "NeiPigmeeStockMixin"
+    "NeiPigmeeStockMixin",
+    "EioGuiExternalConnectionMixin",
+    "EioGuiContainerBaseMixin"
   ],
   "server": []
 }

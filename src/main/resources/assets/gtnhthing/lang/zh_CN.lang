@@ -265,17 +265,19 @@ gui.gtnhthing.eio.sleep.on=智能休眠：开
 gui.gtnhthing.eio.sleep.off=智能休眠：关
 gui.gtnhthing.eio.math.on=数学均分：开
 gui.gtnhthing.eio.math.off=数学均分：关
-gui.gtnhthing.eio.hint.interval=§7间隔 0 = 原生节流；开启原生限制时物品最低 10 tick（Shift 步进 10）
+gui.gtnhthing.eio.hint.interval=§7间隔 0 = 原生节流，自定义 1–200 tick（Shift 步进 10）
 gui.gtnhthing.eio.hint.sleep=§7智能休眠关：严格按设定间隔重试，不再退避
 gui.gtnhthing.eio.hint.math=§7数学均分：同一次抽取平均分给所有有效输出
 gui.gtnhthing.eio.done=完成
 gui.gtnhthing.eio.not_conduit=请对准一个 EnderIO 导管
 gtnhthing.config.eio=EIO 导管优化
-gtnhthing.config.eio.itemFreq=启用物品导管自定义抽取间隔
-gtnhthing.config.eio.fluidFreq=启用流体导管自定义抽取间隔
-gtnhthing.config.eio.gasFreq=启用化学品导管自定义抽取间隔
-gtnhthing.config.eio.restrict=自定义间隔不得快于原生节流（物品 10 tick，流体/气体 1 tick）
+gtnhthing.config.eio.itemFreq=启用物品导管自定义抽取间隔（最低 1 tick）
+gtnhthing.config.eio.fluidFreq=启用流体导管自定义抽取间隔（最低 1 tick）
+gtnhthing.config.eio.gasFreq=启用化学品导管自定义抽取间隔（最低 1 tick）
 gtnhthing.config.eio.sleepToggle=面板显示智能休眠开关（配置关闭时强制所有面启用智能休眠）
 gtnhthing.config.eio.itemMaxSleep=物品导管最大休眠 tick（0 = 不休眠）
 gtnhthing.config.eio.fluidMaxSleep=流体导管最大休眠 tick（0 = 不休眠）
 gtnhthing.config.eio.gasMaxSleep=化学品导管最大休眠 tick（0 = 不休眠）
+gui.gtnhthing.eio.extract_tick=抽取Tick:
+gui.gtnhthing.eio.math=数学均分
+gui.gtnhthing.eio.sleep=智能休眠

@@ -10,8 +10,7 @@ import net.minecraftforge.common.config.Property;
  * Native pacing in 1.7.10 EnderIO: an item conduit moves one full batch per speed-upgrade-limited
  * cycle (about 10 ticks), while liquid and gas conduits attempt every tick. Frequency {@code 0}
  * therefore means "keep EnderIO's own pacing"; a custom value overrides the native cooldown for
- * that side. When {@code restrictFrequencyToNative} is on, a custom interval cannot go below the
- * native cycle.
+ * that side and may be as low as {@value #MIN_INTERVAL} tick.
  */
 public final class EioOptConfig {
 
@@ -19,16 +18,14 @@ public final class EioOptConfig {
     public static final int KIND_FLUID = 1;
     public static final int KIND_GAS = 2;
 
+    public static final int MIN_INTERVAL = 1;
     public static final int MAX_INTERVAL = 200;
-    /** Full batch cycle of a 1.7.10 item conduit (10 ticks at every speed-upgrade tier). */
-    public static final int ITEM_NATIVE_INTERVAL = 10;
 
     private static final String CATEGORY = "eioConduitOptimization";
 
     private static boolean itemCustomFrequency = true;
     private static boolean fluidCustomFrequency = true;
     private static boolean gasCustomFrequency = true;
-    private static boolean restrictToNative = true;
     private static boolean smartSleepToggle = true;
     private static int itemMaxSleep = 40;
     private static int fluidMaxSleep = 40;
@@ -45,8 +42,6 @@ public final class EioOptConfig {
         fluidFreq.setLanguageKey("gtnhthing.config.eio.fluidFreq");
         final Property gasFreq = config.get(CATEGORY, "enableGasCustomFrequency", true);
         gasFreq.setLanguageKey("gtnhthing.config.eio.gasFreq");
-        final Property restrict = config.get(CATEGORY, "restrictFrequencyToNative", true);
-        restrict.setLanguageKey("gtnhthing.config.eio.restrict");
         final Property sleepToggle = config.get(CATEGORY, "enableSmartSleepToggle", true);
         sleepToggle.setLanguageKey("gtnhthing.config.eio.sleepToggle");
         final Property itemSleep = config.get(CATEGORY, "itemMaxSleep", 40, "", 0, 1200);
@@ -59,7 +54,6 @@ public final class EioOptConfig {
         itemCustomFrequency = itemFreq.getBoolean(true);
         fluidCustomFrequency = fluidFreq.getBoolean(true);
         gasCustomFrequency = gasFreq.getBoolean(true);
-        restrictToNative = restrict.getBoolean(true);
         smartSleepToggle = sleepToggle.getBoolean(true);
         itemMaxSleep = Math.max(0, Math.min(1200, itemSleep.getInt(40)));
         fluidMaxSleep = Math.max(0, Math.min(1200, fluidSleep.getInt(40)));
@@ -79,10 +73,6 @@ public final class EioOptConfig {
         }
     }
 
-    public static boolean restrictToNative() {
-        return restrictToNative;
-    }
-
     public static boolean smartSleepToggle() {
         return smartSleepToggle;
     }
@@ -100,10 +90,9 @@ public final class EioOptConfig {
         }
     }
 
-    /** Lower bound for a custom interval while {@code restrictFrequencyToNative} is on. */
+    /** Lower bound for a custom interval: every conduit kind can go down to 1 tick. */
     public static int minInterval(final int kind) {
-        if (!restrictToNative) return 1;
-        return kind == KIND_ITEM ? ITEM_NATIVE_INTERVAL : 1;
+        return MIN_INTERVAL;
     }
 
     /** Effective interval for tick logic: 0 means native pacing, otherwise 1..200 ticks. */

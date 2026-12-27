@@ -265,17 +265,19 @@ gui.gtnhthing.eio.sleep.on=Smart Sleep: ON
 gui.gtnhthing.eio.sleep.off=Smart Sleep: OFF
 gui.gtnhthing.eio.math.on=Even Split: ON
 gui.gtnhthing.eio.math.off=Even Split: OFF
-gui.gtnhthing.eio.hint.interval=§70 = native pacing; with native limit items need at least 10 ticks (Shift = 10)
+gui.gtnhthing.eio.hint.interval=§70 = native pacing, custom 1-200 ticks (Shift = 10)
 gui.gtnhthing.eio.hint.sleep=§7Sleep OFF: retry at exactly the set interval, no backoff
 gui.gtnhthing.eio.hint.math=§7Even Split: one extraction is divided across all valid outputs
 gui.gtnhthing.eio.done=Done
 gui.gtnhthing.eio.not_conduit=Aim at an EnderIO conduit first
 gtnhthing.config.eio=EnderIO Conduit Optimizer
-gtnhthing.config.eio.itemFreq=Enable custom extraction interval for item conduits
-gtnhthing.config.eio.fluidFreq=Enable custom extraction interval for fluid conduits
-gtnhthing.config.eio.gasFreq=Enable custom extraction interval for gas conduits
-gtnhthing.config.eio.restrict=Do not allow custom intervals faster than native pacing (items 10 ticks, fluid/gas 1 tick)
+gtnhthing.config.eio.itemFreq=Enable custom extraction interval for item conduits (min 1 tick)
+gtnhthing.config.eio.fluidFreq=Enable custom extraction interval for fluid conduits (min 1 tick)
+gtnhthing.config.eio.gasFreq=Enable custom extraction interval for gas conduits (min 1 tick)
 gtnhthing.config.eio.sleepToggle=Show the Smart Sleep toggle (when off, smart sleep is forced on for all sides)
 gtnhthing.config.eio.itemMaxSleep=Item conduit max sleep ticks (0 = never sleep)
 gtnhthing.config.eio.fluidMaxSleep=Fluid conduit max sleep ticks (0 = never sleep)
 gtnhthing.config.eio.gasMaxSleep=Gas conduit max sleep ticks (0 = never sleep)
+gui.gtnhthing.eio.extract_tick=Extract Freq:
+gui.gtnhthing.eio.math=Even Split
+gui.gtnhthing.eio.sleep=Smart Sleep
