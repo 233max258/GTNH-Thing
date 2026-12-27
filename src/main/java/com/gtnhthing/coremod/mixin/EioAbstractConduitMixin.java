@@ -94,7 +94,8 @@ public abstract class EioAbstractConduitMixin implements EioConduitTuning {
     private void gtnhthing$writeTuning(final NBTTagCompound nbtRoot, final CallbackInfo ci) {
         boolean any = false;
         for (int i = 0; i < 6; i++) {
-            if (this.gtnhthing$intervals[i] != 0 || this.gtnhthing$flags[i] != 0) {
+            if (this.gtnhthing$intervals[i] != 0 || this.gtnhthing$flags[i] != 0
+                || this.gtnhthing$splitCursor[i] != 0) {
                 any = true;
                 break;
             }
@@ -103,6 +104,7 @@ public abstract class EioAbstractConduitMixin implements EioConduitTuning {
         final NBTTagCompound tag = new NBTTagCompound();
         tag.setIntArray("intervals", this.gtnhthing$intervals);
         tag.setByteArray("flags", this.gtnhthing$flags);
+        tag.setIntArray("cursors", this.gtnhthing$splitCursor);
         nbtRoot.setTag(GTNHTHING$TAG, tag);
     }
 
@@ -127,6 +129,12 @@ public abstract class EioAbstractConduitMixin implements EioConduitTuning {
         if (flags != null) {
             for (int i = 0; i < Math.min(6, flags.length); i++) {
                 this.gtnhthing$flags[i] = flags[i];
+            }
+        }
+        final int[] cursors = tag.getIntArray("cursors");
+        if (cursors != null) {
+            for (int i = 0; i < Math.min(6, cursors.length); i++) {
+                this.gtnhthing$splitCursor[i] = Math.max(0, cursors[i]);
             }
         }
     }

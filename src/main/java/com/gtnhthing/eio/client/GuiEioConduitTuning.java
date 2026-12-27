@@ -39,6 +39,7 @@ public class GuiEioConduitTuning extends GuiScreen {
     private int panelLeft;
     private int panelTop;
     private int panelHeight;
+    private final List<String> hintLines = new ArrayList<>();
 
     public GuiEioConduitTuning(final int x, final int y, final int z, final int sideOrdinal) {
         this.x = x;
@@ -66,7 +67,21 @@ public class GuiEioConduitTuning extends GuiScreen {
     @Override
     public void initGui() {
         this.buttonList.clear();
-        this.panelHeight = this.entries.isEmpty() ? 86 : 32 + this.entries.size() * ROW_H + 48;
+        this.hintLines.clear();
+        if (!this.entries.isEmpty()) {
+            final String[] keys = { "gui.gtnhthing.eio.hint.interval", "gui.gtnhthing.eio.hint.sleep",
+                "gui.gtnhthing.eio.hint.math" };
+            for (final String key : keys) {
+                final List<?> wrapped = this.fontRendererObj
+                    .listFormattedStringToWidth(StatCollector.translateToLocal(key), PANEL_W - 28);
+                for (final Object line : wrapped) {
+                    this.hintLines.add(String.valueOf(line));
+                }
+            }
+            this.panelHeight = 32 + this.entries.size() * ROW_H + 6 + this.hintLines.size() * 10 + 8 + 20 + 6;
+        } else {
+            this.panelHeight = 86;
+        }
         this.panelLeft = (this.width - PANEL_W) / 2;
         this.panelTop = (this.height - this.panelHeight) / 2;
 
@@ -76,10 +91,10 @@ public class GuiEioConduitTuning extends GuiScreen {
             final int base = ENTRY_BASE + i * ENTRY_STRIDE;
 
             final boolean freqEnabled = EioOptConfig.customFrequencyEnabled(entry.kind);
-            final GuiButton minus = new GuiButton(base, this.panelLeft + 204, rowTop + 14, 18, 18, "-");
+            final GuiButton minus = new GuiButton(base, this.panelLeft + 216, rowTop + 14, 18, 18, "-");
             minus.enabled = freqEnabled;
             this.buttonList.add(minus);
-            final GuiButton plus = new GuiButton(base + 1, this.panelLeft + 226, rowTop + 14, 18, 18, "+");
+            final GuiButton plus = new GuiButton(base + 1, this.panelLeft + 238, rowTop + 14, 18, 18, "+");
             plus.enabled = freqEnabled;
             this.buttonList.add(plus);
 
@@ -95,7 +110,7 @@ public class GuiEioConduitTuning extends GuiScreen {
             if (entry.kind == EioOptConfig.KIND_ITEM) {
                 final GuiButton math = new GuiButton(
                     base + 3,
-                    this.panelLeft + 134,
+                    this.panelLeft + 142,
                     rowTop + 35,
                     114,
                     18,
@@ -223,22 +238,10 @@ public class GuiEioConduitTuning extends GuiScreen {
                     rowTop + 19,
                     0xE0E0E0);
             }
-            final int footerY = this.panelTop + 32 + this.entries.size() * ROW_H + 2;
-            this.fontRendererObj.drawString(
-                StatCollector.translateToLocal("gui.gtnhthing.eio.hint.interval"),
-                this.panelLeft + 14,
-                footerY,
-                0x909090);
-            this.fontRendererObj.drawString(
-                StatCollector.translateToLocal("gui.gtnhthing.eio.hint.sleep"),
-                this.panelLeft + 14,
-                footerY + 10,
-                0x909090);
-            this.fontRendererObj.drawString(
-                StatCollector.translateToLocal("gui.gtnhthing.eio.hint.math"),
-                this.panelLeft + 14,
-                footerY + 20,
-                0x909090);
+            final int footerY = this.panelTop + 32 + this.entries.size() * ROW_H + 6;
+            for (int i = 0; i < this.hintLines.size(); i++) {
+                this.fontRendererObj.drawString(this.hintLines.get(i), this.panelLeft + 14, footerY + i * 10, 0x909090);
+            }
         }
 
         super.drawScreen(mouseX, mouseY, partialTicks);

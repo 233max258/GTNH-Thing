@@ -275,7 +275,7 @@ gtnhthing.config.eio.itemFreq=Enable custom extraction interval for item conduit
 gtnhthing.config.eio.fluidFreq=Enable custom extraction interval for fluid conduits
 gtnhthing.config.eio.gasFreq=Enable custom extraction interval for gas conduits
 gtnhthing.config.eio.restrict=Do not allow custom intervals faster than native pacing (items 10 ticks, fluid/gas 1 tick)
-gtnhthing.config.eio.sleepToggle=Show the Smart Sleep toggle (when off, smart sleep is forced on)
+gtnhthing.config.eio.sleepToggle=Show the Smart Sleep toggle (when off, smart sleep is forced on for all sides)
 gtnhthing.config.eio.itemMaxSleep=Item conduit max sleep ticks (0 = never sleep)
 gtnhthing.config.eio.fluidMaxSleep=Fluid conduit max sleep ticks (0 = never sleep)
 gtnhthing.config.eio.gasMaxSleep=Gas conduit max sleep ticks (0 = never sleep)

@@ -53,8 +53,12 @@ public final class EioTuneKeys {
 
         private void press(final int code) {
             final Minecraft mc = Minecraft.getMinecraft();
-            if (mc.thePlayer == null || mc.theWorld == null || mc.currentScreen != null || code == 0) return;
-            if (code != TUNE.getKeyCode()) return;
+            if (code == 0 || code != TUNE.getKeyCode()) return;
+            if (mc.currentScreen instanceof GuiEioConduitTuning) {
+                mc.displayGuiScreen(null);
+                return;
+            }
+            if (mc.thePlayer == null || mc.theWorld == null || mc.currentScreen != null) return;
             final MovingObjectPosition target = mc.objectMouseOver;
             if (target == null || target.typeOfHit != MovingObjectPosition.MovingObjectType.BLOCK) return;
             final TileEntity te = mc.theWorld.getTileEntity(target.blockX, target.blockY, target.blockZ);
