@@ -256,7 +256,7 @@ gui.gtnhthing.eio.side.east=东面
 gui.gtnhthing.eio.empty=这一面没有可优化的 EnderIO 导管
 gui.gtnhthing.eio.type.item=物品导管
 gui.gtnhthing.eio.type.fluid=流体导管
-gui.gtnhthing.eio.type.gas=化学品导管
+gui.gtnhthing.eio.type.gas=气体导管
 gui.gtnhthing.eio.interval.label=抽取间隔: %s
 gui.gtnhthing.eio.interval.native=原生节流
 gui.gtnhthing.eio.interval.ticks=%s tick
@@ -273,11 +273,11 @@ gui.gtnhthing.eio.not_conduit=请对准一个 EnderIO 导管
 gtnhthing.config.eio=EIO 导管优化
 gtnhthing.config.eio.itemFreq=启用物品导管自定义抽取间隔（最低 1 tick）
 gtnhthing.config.eio.fluidFreq=启用流体导管自定义抽取间隔（最低 1 tick）
-gtnhthing.config.eio.gasFreq=启用化学品导管自定义抽取间隔（最低 1 tick）
+gtnhthing.config.eio.gasFreq=启用气体导管自定义抽取间隔（最低 1 tick）
 gtnhthing.config.eio.sleepToggle=面板显示智能休眠开关（配置关闭时强制所有面启用智能休眠）
 gtnhthing.config.eio.itemMaxSleep=物品导管最大休眠 tick（0 = 不休眠）
 gtnhthing.config.eio.fluidMaxSleep=流体导管最大休眠 tick（0 = 不休眠）
-gtnhthing.config.eio.gasMaxSleep=化学品导管最大休眠 tick（0 = 不休眠）
+gtnhthing.config.eio.gasMaxSleep=气体导管最大休眠 tick（0 = 不休眠）
 gui.gtnhthing.eio.extract_tick=抽取Tick:
 gui.gtnhthing.eio.math=数学均分
 gui.gtnhthing.eio.sleep=智能休眠

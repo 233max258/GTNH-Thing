@@ -23,7 +23,7 @@ import crazypants.enderio.conduit.gas.GasConduit;
 import crazypants.enderio.conduit.gas.GasConduitNetwork;
 
 /**
- * Interval and smart-sleep scheduling for the gas (chemical) conduit. Falls back to the untouched
+ * Interval and smart-sleep scheduling for the gas conduit. Falls back to the untouched
  * native method when no side has a custom interval.
  */
 @Mixin(value = GasConduit.class, remap = false)
