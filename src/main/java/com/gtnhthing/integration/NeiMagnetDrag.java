@@ -30,6 +30,12 @@ public final class NeiMagnetDrag extends INEIGuiAdapter {
 
     private NeiMagnetDrag() {}
 
+    public static boolean markCursor(com.gtnhthing.storage.StoreScreen screen, int x, int y, int b) {
+        codechicken.nei.PanelWidget<?> cursor = codechicken.nei.LayoutManager.bookmarkPanel;
+        if (cursor == null || cursor.draggedStack == null) cursor = codechicken.nei.LayoutManager.itemPanel;
+        return cursor != null && cursor.draggedStack != null && screen.markMemory(x, y, cursor.draggedStack, b);
+    }
+
     public static void register() {
         API.registerNEIGuiHandler(INSTANCE);
         LOG.info("[WCWT] NEI drag onto the magnet filter page: registered");
@@ -38,6 +44,8 @@ public final class NeiMagnetDrag extends INEIGuiAdapter {
     @Override
     public boolean handleDragNDrop(final GuiContainer gui, final int mouseX, final int mouseY,
         final ItemStack draggedStack, final int button) {
+        if (gui instanceof com.gtnhthing.storage.StoreScreen screen)
+            return screen.markMemory(mouseX, mouseY, draggedStack, button);
         if (gui instanceof GuiWcwtMagnet magnet) {
             return magnet.dragItemOnto(mouseX, mouseY, draggedStack, button);
         }

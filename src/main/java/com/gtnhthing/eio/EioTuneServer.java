@@ -43,7 +43,7 @@ public final class EioTuneServer {
                 new EioTuneEntry(
                     kind,
                     tuning.getExtractInterval(side),
-                    tuning.isSleepDisabled(side),
+                    EioOptConfig.sleepLimit(kind, tuning.isSleepDisabled(side)) == 0,
                     kind == EioOptConfig.KIND_ITEM && tuning.isMathSplit(side)));
         }
         return state;
@@ -58,8 +58,10 @@ public final class EioTuneServer {
             if (EioConduitKinds.kindOf((IConduit) raw) != kind) continue;
             if (!(raw instanceof EioConduitTuning)) return false;
             final EioConduitTuning tuning = (EioConduitTuning) raw;
-            tuning.setExtractInterval(side, EioOptConfig.normalizeInterval(kind, interval));
-            tuning.setSleepDisabled(side, sleepDisabled);
+            if (EioOptConfig.customFrequencyEnabled(kind))
+                tuning.setExtractInterval(side, EioOptConfig.normalizeInterval(kind, interval));
+            if (EioOptConfig.smartSleepToggle() && EioOptConfig.maxSleep(kind) > 0)
+                tuning.setSleepDisabled(side, sleepDisabled);
             tuning.setMathSplit(side, kind == EioOptConfig.KIND_ITEM && mathSplit);
             te.markDirty();
             return true;

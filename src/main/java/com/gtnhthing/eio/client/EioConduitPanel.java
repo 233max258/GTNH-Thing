@@ -59,6 +59,7 @@ public final class EioConduitPanel {
     private static boolean showMath;
     private static boolean showSleep;
     private static boolean singleRow;
+    private static boolean compact;
 
     private static int panelX;
     private static int panelY;
@@ -96,6 +97,8 @@ public final class EioConduitPanel {
     private static int curInterval;
     /** True once the side has a stored custom interval; false while it still uses native pacing. */
     private static boolean customActive;
+    private static boolean editing;
+    private static int pending;
     private static boolean curSleepOff;
     private static boolean curMath;
 
@@ -104,6 +107,8 @@ public final class EioConduitPanel {
     /** Recompute the strip for the conduit tab EnderIO just activated. */
     public static void onGuiInit(final GuiExternalConnection gui) {
         layoutValid = false;
+        editing = false;
+        pending = 0;
         textField = null;
         caretClock = 0L;
         showFreq = false;
@@ -135,17 +140,12 @@ public final class EioConduitPanel {
         final int by = loc.y;
         final int bz = loc.z;
         final int side = dir.ordinal();
-        final boolean targetChanged = kind != newKind || targetX != bx
-            || targetY != by
-            || targetZ != bz
-            || targetSide != side
-            || entries.isEmpty();
         kind = newKind;
         targetX = bx;
         targetY = by;
         targetZ = bz;
         targetSide = side;
-        if (targetChanged) entries.clear();
+        entries.clear();
         EioTuneNetwork.request(bx, by, bz, side);
 
         final FontRenderer fr = Minecraft.getMinecraft().fontRenderer;
@@ -181,12 +181,19 @@ public final class EioConduitPanel {
         panelX = guiLeft;
         panelY = singleRow ? guiTop - 25 : guiTop - 45;
 
+        compact = panelY < 0;
+        if (compact) {
+            panelW = 52;
+            panelH = (showFreq ? 22 : 2) + visibleSwitches * 17 + 2;
+            panelX = Math.max(0, guiLeft - panelW - 2);
+            panelY = Math.max(0, guiTop);
+        }
         if (showFreq) {
-            fieldX = panelX + 54;
+            fieldX = panelX + (compact ? 3 : 54);
             fieldY = panelY + 3;
-            plusX = panelX + 86;
+            plusX = fieldX + 32;
             plusY = panelY + 3;
-            minusX = panelX + 86;
+            minusX = plusX;
             minusY = panelY + 12;
             final GuiTextField field = new GuiTextField(fr, fieldX, fieldY, FIELD_W, FIELD_H);
             field.setMaxStringLength(3);
@@ -217,6 +224,15 @@ public final class EioConduitPanel {
             sleepBoxX = sleepX + fr.getStringWidth(sleepText) + 4;
         }
 
+        if (compact) {
+            mathX = sleepX = panelX + 3;
+            mathW = sleepW = panelW - 6;
+            mathY = panelY + (showFreq ? 22 : 2);
+            sleepY = mathY + (showMath ? 17 : 0);
+            mathBoxX = sleepBoxX = panelX + panelW - BOX_SIZE - 3;
+            mathText = fr.trimStringToWidth(mathText, panelW - BOX_SIZE - 8);
+            sleepText = fr.trimStringToWidth(sleepText, panelW - BOX_SIZE - 8);
+        }
         syncFromEntries();
         layoutValid = true;
     }
@@ -231,7 +247,7 @@ public final class EioConduitPanel {
     private static void syncFromEntries() {
         final EioTuneEntry entry = entryFor(kind);
         customActive = entry != null && entry.interval > 0;
-        curInterval = customActive ? entry.interval : EioOptConfig.minInterval(kind);
+        curInterval = customActive ? entry.interval : 0;
         curSleepOff = entry != null && entry.sleepDisabled;
         curMath = entry != null && entry.mathSplit;
         if (textField != null) textField.setText(String.valueOf(curInterval));
@@ -243,6 +259,7 @@ public final class EioConduitPanel {
         if (state.x != targetX || state.y != targetY || state.z != targetZ || (state.side & 0xFF) != targetSide) {
             return;
         }
+        if (pending > 0 && --pending > 0) return;
         entries.clear();
         entries.addAll(state.entries);
         final EioTuneEntry entry = entryFor(kind);
@@ -251,7 +268,7 @@ public final class EioConduitPanel {
         curMath = entry.mathSplit;
         if (textField == null || !textField.isFocused()) {
             customActive = entry.interval > 0;
-            curInterval = customActive ? entry.interval : EioOptConfig.minInterval(kind);
+            curInterval = customActive ? entry.interval : 0;
             if (textField != null) textField.setText(String.valueOf(curInterval));
         }
     }
@@ -261,19 +278,15 @@ public final class EioConduitPanel {
         int flags = 0;
         if (curSleepOff) flags |= 1;
         if (curMath && kind == EioOptConfig.KIND_ITEM) flags |= 2;
-        EioTuneNetwork.update(
-            targetX,
-            targetY,
-            targetZ,
-            targetSide,
-            kind,
-            EioOptConfig.normalizeInterval(kind, curInterval),
-            flags);
+        pending++;
+        EioTuneNetwork.update(targetX, targetY, targetZ, targetSide, kind, customActive ? curInterval : 0, flags);
     }
 
     private static void blurField() {
         if (textField == null) return;
         if (textField.isFocused()) {
+            if (editing) onFieldChanged();
+            editing = false;
             textField.setFocused(false);
             textField.setText(String.valueOf(curInterval));
             caretClock = 0L;
@@ -328,16 +341,16 @@ public final class EioConduitPanel {
         } catch (final NumberFormatException e) {
             return;
         }
-        final int clamped = Math.max(EioOptConfig.minInterval(kind), Math.min(EioOptConfig.MAX_INTERVAL, parsed));
-        if (clamped == curInterval && customActive) return;
-        customActive = true;
+        final int clamped = Math.max(0, Math.min(EioOptConfig.MAX_INTERVAL, parsed));
+        if (clamped == curInterval) return;
+        customActive = clamped > 0;
         curInterval = clamped;
         sendUpdate();
     }
 
     /** Returns true when the click belongs to the strip and must not reach EnderIO's GUI. */
     public static boolean mouseClicked(final GuiExternalConnection gui, final int x, final int y, final int button) {
-        if (!layoutValid || kind < 0) return false;
+        if (!layoutValid || kind < 0 || entries.isEmpty()) return false;
         if (showFreq && x >= fieldX && x < fieldX + FIELD_W && y >= fieldY && y < fieldY + FIELD_H) {
             if (textField != null) {
                 textField.mouseClicked(x, y, button);
@@ -387,24 +400,26 @@ public final class EioConduitPanel {
             || keyCode == Keyboard.KEY_RIGHT
             || keyCode == Keyboard.KEY_HOME
             || keyCode == Keyboard.KEY_END) {
-            if (textField.textboxKeyTyped(typedChar, keyCode)) onFieldChanged();
+            if (textField.textboxKeyTyped(typedChar, keyCode)) editing = true;
             return true;
         }
         if (typedChar >= '0' && typedChar <= '9') {
-            if (textField.textboxKeyTyped(typedChar, keyCode)) onFieldChanged();
+            if (textField.textboxKeyTyped(typedChar, keyCode)) editing = true;
             return true;
         }
         return true;
     }
 
     public static void draw(final GuiExternalConnection gui, final int mouseX, final int mouseY) {
-        if (!layoutValid || kind < 0) return;
+        if (!layoutValid || kind < 0 || entries.isEmpty()) return;
         final FontRenderer fr = Minecraft.getMinecraft().fontRenderer;
         GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
 
         fill(panelX, panelY, panelX + panelW, panelY + panelH, COLOR_BORDER);
         fill(panelX + 1, panelY + 1, panelX + panelW - 1, panelY + panelH - 1, COLOR_PANEL);
-        if (singleRow) {
+        if (compact) {
+            // Controls stack in the left margin when the header would be clipped.
+        } else if (singleRow) {
             if (((showMath ? 1 : 0) + (showSleep ? 1 : 0)) > 0 && showFreq) {
                 final int dividerX = panelX + FREQ_PART_W + 8;
                 fill(dividerX, panelY + 3, dividerX + 1, panelY + panelH - 3, COLOR_BORDER);
@@ -414,7 +429,7 @@ public final class EioConduitPanel {
         }
 
         if (showFreq) {
-            fr.drawString(
+            if (!compact) fr.drawString(
                 StatCollector.translateToLocal("gui.gtnhthing.eio.extract_tick"),
                 panelX + 4,
                 panelY + 6,
@@ -435,7 +450,12 @@ public final class EioConduitPanel {
                 mouseX >= minusX && mouseX < minusX + TINY_W && mouseY >= minusY && mouseY < minusY + TINY_H);
         }
 
-        String hoverTip = null;
+        String hoverTip = showFreq && mouseX >= fieldX
+            && mouseX < fieldX + FIELD_W
+            && mouseY >= fieldY
+            && mouseY < fieldY + FIELD_H
+                ? StatCollector.translateToLocal("gui.gtnhthing.eio.interval.native") + ": 0 / 1-200 tick"
+                : null;
         if (showMath) {
             final boolean hover = mouseX >= mathX && mouseX < mathX + mathW
                 && mouseY >= mathY

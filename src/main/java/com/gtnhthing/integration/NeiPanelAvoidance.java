@@ -24,11 +24,13 @@ public final class NeiPanelAvoidance extends INEIGuiAdapter implements IContaine
 
     @Override
     public boolean hideItemPanelSlot(GuiContainer gui, int x, int y, int w, int h) {
+        if (gui instanceof com.gtnhthing.storage.StoreScreen storage) return storage.covers(x, y, w, h);
         return gui instanceof GuiWcwt terminal && terminal.drivePanelCovers(x, y, w, h);
     }
 
     @Override
     public ItemStack getStackUnderMouse(GuiContainer gui, int x, int y) {
+        if (gui instanceof com.gtnhthing.storage.StoreScreen storage) return storage.upgradeAt(x, y);
         return gui instanceof GuiWcwt terminal ? terminal.driveStackAt(x, y) : null;
     }
 

@@ -11,6 +11,10 @@ import net.minecraftforge.common.util.ForgeDirection;
  */
 public interface EioConduitTuning {
 
+    boolean eio$hasIntervals();
+
+    boolean eio$hasSleepOverrides();
+
     /** Extraction interval in ticks; {@code 0} keeps EnderIO's native pacing. */
     int getExtractInterval(ForgeDirection dir);
 

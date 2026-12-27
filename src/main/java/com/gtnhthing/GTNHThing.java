@@ -43,6 +43,7 @@ public class GTNHThing {
     public void preInit(FMLPreInitializationEvent event) {
         com.gtnhthing.config.GTNHThingConfig.load(event);
         com.gtnhthing.vajra.VajraMod.preInit();
+        com.gtnhthing.storage.StoreRegistry.register();
         proxy.preInit();
         MinecraftForge.EVENT_BUS.register(this);
         // The Ctrl+hammer's crafting plans outlive the terminal container they start from.
@@ -55,12 +56,15 @@ public class GTNHThing {
     public void init(FMLInitializationEvent event) {
         NetworkRegistry.INSTANCE.registerGuiHandler(instance, new InventoryHandler());
         com.gtnhthing.vajra.VajraMod.registerGTTools("Init");
+        com.gtnhthing.storage.StoreRecipes.register();
+        com.gtnhthing.storage.StoreBus.register();
         proxy.init();
     }
 
     @Mod.EventHandler
     public void loadComplete(cpw.mods.fml.common.event.FMLLoadCompleteEvent event) {
         com.gtnhthing.vajra.VajraMod.registerGTTools("LoadComplete");
+        if (Boolean.getBoolean("gtnhthing.checkStorage")) com.gtnhthing.storage.StoreChecks.run();
     }
 
     @Mod.EventHandler

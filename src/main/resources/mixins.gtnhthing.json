@@ -14,13 +14,16 @@
     "EioEnderLiquidConduitMixin",
     "EioGasConduitMixin",
     "EioLiquidConduitMixin",
+    "EioLiquidTokenMixin",
     "EioNetworkedInventoryMixin",
     "EioNetworkedInventoryTargetMixin",
+    "EioStorageLimitedFilterMixin",
     "EioLiquidConduitAccessMixin",
     "EioGasConduitAccessMixin"
   ],
   "client": [
     "EcoWorkstationOverlayMixin",
+    "StoreQuickCraftRenderMixin",
     "NeiItemHistoryMixin",
     "NeiBookmarkHistoryMixin",
     "NeiStockMixin",

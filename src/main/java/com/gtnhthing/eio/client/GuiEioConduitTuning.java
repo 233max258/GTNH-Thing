@@ -50,6 +50,25 @@ public class GuiEioConduitTuning extends GuiScreen {
     }
 
     @Override
+    protected void keyTyped(char typed, int code) {
+        int bound = EioTuneKeys.TUNE.getKeyCode();
+        if (bound != 0 && bound == (code == 0 ? typed + 256 : code)) {
+            if (!Keyboard.isRepeatEvent()) this.mc.displayGuiScreen(null);
+            return;
+        }
+        super.keyTyped(typed, code);
+    }
+
+    @Override
+    protected void mouseClicked(int x, int y, int button) {
+        if (button >= 0 && EioTuneKeys.TUNE.getKeyCode() == button - 100) {
+            this.mc.displayGuiScreen(null);
+            return;
+        }
+        super.mouseClicked(x, y, button);
+    }
+
+    @Override
     public boolean doesGuiPauseGame() {
         return false;
     }
@@ -105,6 +124,7 @@ public class GuiEioConduitTuning extends GuiScreen {
                 114,
                 18,
                 this.sleepLabel(entry));
+            sleep.enabled = EioOptConfig.smartSleepToggle() && EioOptConfig.maxSleep(entry.kind) > 0;
             this.buttonList.add(sleep);
 
             if (entry.kind == EioOptConfig.KIND_ITEM) {

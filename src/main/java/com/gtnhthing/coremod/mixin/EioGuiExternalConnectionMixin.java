@@ -34,18 +34,18 @@ public abstract class EioGuiExternalConnectionMixin implements EioGuiExternalCon
         return this.conduits.get(this.activeTab);
     }
 
-    @Inject(method = "initGui", at = @At("TAIL"))
+    @Inject(method = { "initGui", "func_73866_w_" }, require = 1, at = @At("TAIL"))
     private void gtnhthing$initOverlay(final CallbackInfo ci) {
         EioConduitPanel.onGuiInit((GuiExternalConnection) (Object) this);
     }
 
-    @Inject(method = "drawGuiContainerBackgroundLayer", at = @At("TAIL"))
+    @Inject(method = { "drawGuiContainerBackgroundLayer", "func_146976_a" }, require = 1, at = @At("TAIL"))
     private void gtnhthing$drawOverlay(final float partialTicks, final int mouseX, final int mouseY,
         final CallbackInfo ci) {
         EioConduitPanel.draw((GuiExternalConnection) (Object) this, mouseX, mouseY);
     }
 
-    @Inject(method = "mouseClicked", at = @At("HEAD"), cancellable = true)
+    @Inject(method = { "mouseClicked", "func_73864_a" }, require = 1, at = @At("HEAD"), cancellable = true)
     private void gtnhthing$clickOverlay(final int x, final int y, final int button, final CallbackInfo ci) {
         if (EioConduitPanel.mouseClicked((GuiExternalConnection) (Object) this, x, y, button)) ci.cancel();
     }

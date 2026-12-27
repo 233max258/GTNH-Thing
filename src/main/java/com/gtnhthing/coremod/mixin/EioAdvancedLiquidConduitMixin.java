@@ -1,98 +1,51 @@
 package com.gtnhthing.coremod.mixin;
 
-import java.util.Set;
-
+import net.minecraft.world.World;
 import net.minecraftforge.common.util.ForgeDirection;
 
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.Redirect;
 
-import com.gtnhthing.eio.ConduitRetry;
 import com.gtnhthing.eio.EioConduitTuning;
-import com.gtnhthing.eio.EioLiquidConduitAccess;
-import com.gtnhthing.eio.EioOptConfig;
-import com.gtnhthing.eio.EioWorldTime;
+import com.gtnhthing.eio.LiquidSchedule;
 
-import crazypants.enderio.conduit.IConduit;
 import crazypants.enderio.conduit.liquid.AdvancedLiquidConduit;
 import crazypants.enderio.conduit.liquid.AdvancedLiquidConduitNetwork;
 
-/**
- * Interval and smart-sleep scheduling for the advanced (high-pressure) liquid conduit. Falls back to
- * the untouched native method when no side has a custom interval.
- */
 @Mixin(value = AdvancedLiquidConduit.class, remap = false)
-public abstract class EioAdvancedLiquidConduitMixin {
+public abstract class EioAdvancedLiquidConduitMixin implements LiquidSchedule.Port {
 
     @Shadow
     private AdvancedLiquidConduitNetwork network;
 
-    @Unique
-    private final ConduitRetry gtnhthing$retry = new ConduitRetry();
+    @Shadow
+    private void doExtract() {
+        throw new AssertionError();
+    }
 
     @Unique
-    private long gtnhthing$nativeTicks = 0;
+    private LiquidSchedule gtnhthing$schedule;
 
-    @Inject(method = "doExtract", at = @At("HEAD"), cancellable = true)
-    private void gtnhthing$doExtract(final CallbackInfo ci) {
-        final EioConduitTuning tuning = (EioConduitTuning) (Object) this;
-        boolean anyCustom = false;
-        for (final ForgeDirection dir : ForgeDirection.VALID_DIRECTIONS) {
-            if (EioOptConfig.effectiveInterval(EioOptConfig.KIND_FLUID, tuning.getExtractInterval(dir)) > 0) {
-                anyCustom = true;
-                break;
-            }
+    @Redirect(
+        method = "updateEntity",
+        at = @At(value = "INVOKE", target = "Lcrazypants/enderio/conduit/liquid/AdvancedLiquidConduit;doExtract()V"),
+        require = 1)
+    private void gtnhthing$extract(AdvancedLiquidConduit self, World world) {
+        if (world == null || network == null || !LiquidSchedule.needed((EioConduitTuning) (Object) this)) {
+            gtnhthing$schedule = null;
+            doExtract();
+            return;
         }
-        if (!anyCustom) return;
+        if (gtnhthing$schedule == null) gtnhthing$schedule = new LiquidSchedule();
+        gtnhthing$schedule.tick(this, world.getTotalWorldTime(), 25);
+    }
 
-        ci.cancel();
-        final EioLiquidConduitAccess access = (EioLiquidConduitAccess) (Object) this;
-        if (!access.eio$hasExtractableMode() || this.network == null) return;
-        final Set<ForgeDirection> external = ((IConduit) (Object) this).getExternalConnections();
-        if (external == null) return;
-        final long now = EioWorldTime.nowOrNegative(this);
-        if (now < 0) return;
-        final AdvancedLiquidConduit self = (AdvancedLiquidConduit) (Object) this;
-
-        boolean hasNative = false;
-        for (final ForgeDirection dir : external) {
-            if (access.eio$autoExtractForDir(dir)
-                && EioOptConfig.effectiveInterval(EioOptConfig.KIND_FLUID, tuning.getExtractInterval(dir)) == 0) {
-                hasNative = true;
-                break;
-            }
-        }
-        boolean nativeDue = true;
-        if (hasNative) {
-            this.gtnhthing$nativeTicks++;
-            nativeDue = !(this.gtnhthing$nativeTicks > 25 && this.gtnhthing$nativeTicks % 10 != 0);
-        }
-
-        for (final ForgeDirection dir : external) {
-            if (!access.eio$autoExtractForDir(dir)) continue;
-            final int interval = EioOptConfig
-                .effectiveInterval(EioOptConfig.KIND_FLUID, tuning.getExtractInterval(dir));
-            if (interval == 0) {
-                if (!nativeDue) continue;
-                if (this.network.extractFrom(self, dir, AdvancedLiquidConduit.MAX_EXTRACT_PER_TICK)) {
-                    this.gtnhthing$nativeTicks = 0;
-                }
-                continue;
-            }
-            final boolean sleepEnabled = EioOptConfig.smartSleepToggle() && !tuning.isSleepDisabled(dir);
-            final int maxSleep = EioOptConfig.maxSleep(EioOptConfig.KIND_FLUID);
-            if (!this.gtnhthing$retry.isDue(dir, now)) continue;
-
-            final boolean moved = this.network.extractFrom(self, dir, AdvancedLiquidConduit.MAX_EXTRACT_PER_TICK);
-            if (moved) {
-                this.gtnhthing$retry.onSuccess(dir, now, interval);
-            } else {
-                this.gtnhthing$retry.onFailure(dir, now, interval, sleepEnabled, maxSleep);
-            }
-        }
+    @Override
+    public boolean eio$extractOnce(ForgeDirection side) {
+        return network
+            .extractFrom((AdvancedLiquidConduit) (Object) this, side, AdvancedLiquidConduit.MAX_EXTRACT_PER_TICK);
     }
 }

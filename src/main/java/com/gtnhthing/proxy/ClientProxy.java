@@ -19,6 +19,8 @@ public class ClientProxy extends CommonProxy {
             .bus()
             .register(this);
         com.gtnhthing.pigmee.client.PigmeeClient.register();
+        com.gtnhthing.storage.StoreRenderer.register();
+        net.minecraftforge.common.MinecraftForge.EVENT_BUS.register(new com.gtnhthing.storage.StoreTooltips());
         com.gtnhthing.client.WcwtKeys.register();
         if (Loader.isModLoaded("EnderIO")) {
             com.gtnhthing.eio.client.EioTuneKeys.register();
@@ -110,6 +112,7 @@ public class ClientProxy extends CommonProxy {
     @Override
     public void postInit() {
         super.postInit();
+        if (Loader.isModLoaded("bogosorter")) com.gtnhthing.storage.StoreBogo.register();
         if (Loader.isModLoaded("NotEnoughItems")) {
             com.gtnhthing.integration.NeiIntegration.registerProcessing();
         }

@@ -17,7 +17,7 @@ import crazypants.enderio.conduit.gui.GuiExternalConnection;
 @Mixin(value = GuiContainerBase.class, remap = false)
 public abstract class EioGuiContainerBaseMixin {
 
-    @Inject(method = "keyTyped", at = @At("HEAD"), cancellable = true)
+    @Inject(method = { "keyTyped", "func_73869_a" }, require = 1, at = @At("HEAD"), cancellable = true)
     private void gtnhthing$keyTyped(final char typedChar, final int keyCode, final CallbackInfo ci) {
         if ((Object) this instanceof GuiExternalConnection) {
             if (EioConduitPanel.keyTyped((GuiExternalConnection) (Object) this, typedChar, keyCode)) ci.cancel();

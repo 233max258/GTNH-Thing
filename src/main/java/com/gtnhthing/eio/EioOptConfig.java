@@ -77,6 +77,10 @@ public final class EioOptConfig {
         return smartSleepToggle;
     }
 
+    public static int sleepLimit(final int kind, final boolean disabled) {
+        return smartSleepToggle && disabled ? 0 : maxSleep(kind);
+    }
+
     public static int maxSleep(final int kind) {
         switch (kind) {
             case KIND_ITEM:

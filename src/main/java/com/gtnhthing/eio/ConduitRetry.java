@@ -19,6 +19,19 @@ public final class ConduitRetry {
     private final long[] nextAttempt = new long[DIRS];
     private final int[] penalty = new int[DIRS];
 
+    private final int[] settings = new int[DIRS];
+
+    public boolean isDue(final ForgeDirection dir, final long now, final int interval, final int limit) {
+        final int i = dir.ordinal();
+        final int key = (limit << 8) | interval;
+        if (settings[i] != key) {
+            settings[i] = key;
+            nextAttempt[i] = now;
+            penalty[i] = 0;
+        }
+        return now >= nextAttempt[i];
+    }
+
     public boolean isDue(final ForgeDirection dir, final long now) {
         return now >= this.nextAttempt[dir.ordinal()];
     }

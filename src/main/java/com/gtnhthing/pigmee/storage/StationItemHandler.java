@@ -7,6 +7,8 @@ import net.minecraft.inventory.ISidedInventory;
 import net.minecraft.item.ItemStack;
 
 import com.gtnhthing.pigmee.TilePigmeeSynthesisStation;
+import com.gtnhthing.storage.StoreBus;
+import com.gtnhthing.storage.StoreTile;
 
 import appeng.api.config.AccessRestriction;
 import appeng.api.config.Actionable;
@@ -53,6 +55,7 @@ public class StationItemHandler implements IMEInventoryHandler<IAEItemStack> {
             return input;
         }
         long remaining = input.getStackSize();
+        final IdentityHashMap<IInventory, Boolean> members = new IdentityHashMap<>();
         final IdentityHashMap<IInventory, Boolean> seen = new IdentityHashMap<IInventory, Boolean>();
         for (final TilePigmeeSynthesisStation.Neighbor neighbor : this.host.getNeighbors()) {
             if (neighbor.inventory == null || seen.containsKey(neighbor.inventory)) {
@@ -61,6 +64,16 @@ public class StationItemHandler implements IMEInventoryHandler<IAEItemStack> {
             seen.put(neighbor.inventory, Boolean.TRUE);
             final IInventory inv = neighbor.inventory;
             final int side = neighbor.neighborSide.ordinal();
+            if (inv instanceof StoreTile store) {
+                remaining -= StoreBus.transfer(
+                    StoreBus.stationMembers(store, true, members),
+                    toInsert,
+                    remaining,
+                    true,
+                    mode == Actionable.MODULATE,
+                    false);
+                continue;
+            }
             for (int slot : slots(inv, side)) {
                 if (remaining <= 0) break;
                 final ItemStack current = inv.getStackInSlot(slot);
@@ -119,6 +132,7 @@ public class StationItemHandler implements IMEInventoryHandler<IAEItemStack> {
         }
         long remaining = request.getStackSize();
         long extracted = 0;
+        final IdentityHashMap<IInventory, Boolean> members = new IdentityHashMap<>();
         final IdentityHashMap<IInventory, Boolean> seen = new IdentityHashMap<IInventory, Boolean>();
         for (final TilePigmeeSynthesisStation.Neighbor neighbor : this.host.getNeighbors()) {
             if (neighbor.inventory == null || seen.containsKey(neighbor.inventory)) {
@@ -127,6 +141,18 @@ public class StationItemHandler implements IMEInventoryHandler<IAEItemStack> {
             seen.put(neighbor.inventory, Boolean.TRUE);
             final IInventory inv = neighbor.inventory;
             final int side = neighbor.neighborSide.ordinal();
+            if (inv instanceof StoreTile store) {
+                long n = StoreBus.transfer(
+                    StoreBus.stationMembers(store, false, members),
+                    wanted,
+                    remaining,
+                    false,
+                    mode == Actionable.MODULATE,
+                    false);
+                remaining -= n;
+                extracted += n;
+                continue;
+            }
             for (int slot : slots(inv, side)) {
                 if (remaining <= 0) break;
                 final ItemStack current = inv.getStackInSlot(slot);
@@ -161,6 +187,7 @@ public class StationItemHandler implements IMEInventoryHandler<IAEItemStack> {
 
     @Override
     public IItemList<IAEItemStack> getAvailableItems(final IItemList<IAEItemStack> out, final int iteration) {
+        final IdentityHashMap<IInventory, Boolean> members = new IdentityHashMap<>();
         final IdentityHashMap<IInventory, Boolean> seen = new IdentityHashMap<IInventory, Boolean>();
         for (final TilePigmeeSynthesisStation.Neighbor neighbor : this.host.getNeighbors()) {
             if (neighbor.inventory == null || seen.containsKey(neighbor.inventory)) {
@@ -169,6 +196,11 @@ public class StationItemHandler implements IMEInventoryHandler<IAEItemStack> {
             seen.put(neighbor.inventory, Boolean.TRUE);
             final IInventory inv = neighbor.inventory;
             final int side = neighbor.neighborSide.ordinal();
+            if (inv instanceof StoreTile store) {
+                for (StoreTile member : StoreBus.stationMembers(store, false, members))
+                    StoreBus.listMember(member, out);
+                continue;
+            }
             for (int slot : slots(inv, side)) {
                 final ItemStack stack = inv.getStackInSlot(slot);
                 if (stack == null

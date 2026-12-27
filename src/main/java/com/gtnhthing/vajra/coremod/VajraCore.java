@@ -1,6 +1,6 @@
 package com.gtnhthing.vajra.coremod;
 
-import java.util.Collections;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -56,6 +56,7 @@ public class VajraCore implements IFMLLoadingPlugin, IEarlyMixinLoader {
 
     @Override
     public List<String> getMixins(Set<String> loadedCoreMods) {
-        return Collections.singletonList("MixinBlock");
+        return Arrays
+            .asList("MixinBlock", "MixinStorageHopper", "MixinStorageItemTransfer", "MixinPackedStoragePlacement");
     }
 }

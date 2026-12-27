@@ -77,6 +77,12 @@ dependencies {
     // 注意必须用 maven 的 :dev（remap 过）——直接塞实例里的生产 jar 会
     // NoSuchMethodError: Minecraft.func_71410_x()，因为 dev 是 MCP 名。
     devOnlyNonPublishable("com.github.GTNewHorizons:MouseTweaks:2.5.4-GTNH:dev")
+    if (file("libs/bogosorter-1.3.57-GTNH.jar").exists()) {
+        devOnlyNonPublishable rfg.deobf(files("libs/bogosorter-1.3.57-GTNH.jar"))
+        runtimeOnlyNonPublishable("it.unimi.dsi:fastutil:8.5.18")
+    } else {
+        compileOnly("com.github.GTNewHorizons:InventoryBogoSorter:1.3.57-GTNH:dev") { transitive = false }
+    }
 
     // ---- GTNH-ClientTweaks（2.9 实机客户端增强）只进开发运行期 --------------------------
     // 发布包是 SRG 名（如 KeyBinding.func_151468_f），直接放进 run/client/mods 在 dev 的
