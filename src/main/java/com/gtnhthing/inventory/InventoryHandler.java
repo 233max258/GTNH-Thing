@@ -42,6 +42,8 @@ public class InventoryHandler implements IGuiHandler {
     @Nullable
     @Override
     public Object getServerGuiElement(int id, EntityPlayer player, World world, int x, int y, int z) {
+        if (id == com.gtnhthing.platform.PlatformModule.GUI)
+            return com.gtnhthing.platform.PlatformMenu.open(player, world, x, y, z);
         if (id == com.gtnhthing.storage.StoreRegistry.GUI)
             return com.gtnhthing.storage.StoreMenu.open(player, world, x, y, z);
         ForgeDirection face = ForgeDirection.getOrientation(id & SIDE_MASK);
@@ -53,6 +55,8 @@ public class InventoryHandler implements IGuiHandler {
     @Nullable
     @Override
     public Object getClientGuiElement(int id, EntityPlayer player, World world, int x, int y, int z) {
+        if (id == com.gtnhthing.platform.PlatformModule.GUI)
+            return com.gtnhthing.platform.PlatformClient.open(player, world, x, y, z);
         if (id == com.gtnhthing.storage.StoreRegistry.GUI) {
             com.gtnhthing.storage.StoreMenu menu = com.gtnhthing.storage.StoreMenu.open(player, world, x, y, z);
             return menu == null ? null : new com.gtnhthing.storage.StoreScreen(menu);

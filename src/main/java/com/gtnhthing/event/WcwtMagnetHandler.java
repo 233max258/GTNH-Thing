@@ -161,7 +161,9 @@ public final class WcwtMagnetHandler {
         @SuppressWarnings("unchecked")
         final List<EntityItem> drops = player.worldObj.getEntitiesWithinAABB(EntityItem.class, box);
         for (final EntityItem drop : drops) {
-            if (drop == null || drop.isDead) {
+            if (drop == null || drop.isDead
+                || (drop.delayBeforeCanPickup > 0 && drop.getEntityData()
+                    .getBoolean("noBladeStand"))) {
                 continue;
             }
             final ItemStack stack = drop.getEntityItem();

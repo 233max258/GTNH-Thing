@@ -10,6 +10,14 @@ dependencies {
         transitive = false
     }
 
+    compileOnly("com.github.GTNewHorizons:waila:1.19.34:dev") { transitive = false }
+    // Industrial Platform uses the pack's actual concrete, sea lantern and deepslate blocks.
+    if (file("libs/etfuturum-2.6.68-GTNH.jar").exists()) {
+        devOnlyNonPublishable rfg.deobf(files("libs/etfuturum-2.6.68-GTNH.jar"))
+    } else {
+        devOnlyNonPublishable("com.github.GTNewHorizons:Et-Futurum-Requiem:2.6.68-GTNH:dev") { transitive = false }
+    }
+
     // ---- EnderIO 导管优化（GTNH 2.9.x 自带 EnderIO 2.10.56）-------------------------------
     // 只用于 Mixin 定位 1.7.10 EnderIO 的导管类；功能由本模组自己实现（不引入外部 1.21 代码）。
     compileOnly("com.github.GTNewHorizons:EnderIO:2.10.56:dev") { transitive = false }

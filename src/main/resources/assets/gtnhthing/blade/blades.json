@@ -1,0 +1,504 @@
+{
+  "slashblade_wood": {
+    "name": "slashblade:slashblade_wood",
+    "properties": {
+      "attack_base": 2,
+      "max_damage": 60
+    },
+    "render": {
+      "texture": "slashblade:model/wood.png"
+    }
+  },
+  "slashblade_bamboo": {
+    "name": "slashblade:slashblade_bamboo",
+    "properties": {
+      "attack_base": 3,
+      "max_damage": 70
+    },
+    "render": {
+      "texture": "slashblade:model/bamboo.png"
+    }
+  },
+  "slashblade_silverbamboo": {
+    "name": "slashblade:slashblade_silverbamboo",
+    "properties": {
+      "attack_base": 3,
+      "max_damage": 40
+    },
+    "render": {
+      "texture": "slashblade:model/silverbamboo.png"
+    }
+  },
+  "slashblade_white": {
+    "name": "slashblade:slashblade_white",
+    "properties": {
+      "attack_base": 4,
+      "max_damage": 70
+    },
+    "render": {
+      "texture": "slashblade:model/white.png"
+    }
+  },
+  "slashblade": {
+    "name": "slashblade:slashblade",
+    "properties": {
+      "attack_base": 4,
+      "max_damage": 40
+    },
+    "render": {
+      "texture": "slashblade:model/blade.png"
+    }
+  },
+  "agito": {
+    "name": "slashblade:agito",
+    "properties": {
+      "attack_base": 5.0,
+      "max_damage": 60,
+      "slash_art": "slashblade:wave_edge"
+    },
+    "render": {
+      "model": "slashblade:model/named/agito.obj",
+      "texture": "slashblade:model/named/agito_false.png"
+    }
+  },
+  "agito_rust": {
+    "name": "slashblade:agito_rust",
+    "properties": {
+      "attack_base": 3.0,
+      "max_damage": 60,
+      "sword_type": [
+        "sealed"
+      ]
+    },
+    "render": {
+      "model": "slashblade:model/named/agito.obj",
+      "texture": "slashblade:model/named/agito_rust.png"
+    }
+  },
+  "doutanuki": {
+    "name": "slashblade:doutanuki",
+    "properties": {
+      "attack_base": 5.0,
+      "max_damage": 60,
+      "slash_art": "slashblade:circle_slash",
+      "sword_type": [
+        "bewitched"
+      ]
+    },
+    "render": {
+      "model": "slashblade:model/named/muramasa/muramasa.obj",
+      "texture": "slashblade:model/named/muramasa/doutanuki.png"
+    }
+  },
+  "fox_black": {
+    "enchantments": [
+      {
+        "id": "minecraft:smite",
+        "lvl": 4
+      },
+      {
+        "id": "minecraft:knockback",
+        "lvl": 2
+      },
+      {
+        "id": "minecraft:fire_aspect",
+        "lvl": 2
+      }
+    ],
+    "name": "slashblade:fox_black",
+    "properties": {
+      "attack_base": 5.0,
+      "max_damage": 70,
+      "slash_art": "slashblade:piercing",
+      "sword_type": [
+        "bewitched"
+      ]
+    },
+    "render": {
+      "model": "slashblade:model/named/sange/sange.obj",
+      "texture": "slashblade:model/named/sange/black.png"
+    }
+  },
+  "fox_white": {
+    "enchantments": [
+      {
+        "id": "minecraft:knockback",
+        "lvl": 2
+      },
+      {
+        "id": "minecraft:bane_of_arthropods",
+        "lvl": 2
+      },
+      {
+        "id": "minecraft:unbreaking",
+        "lvl": 3
+      },
+      {
+        "id": "minecraft:fire_aspect",
+        "lvl": 2
+      },
+      {
+        "id": "minecraft:looting",
+        "lvl": 3
+      }
+    ],
+    "name": "slashblade:fox_white",
+    "properties": {
+      "attack_base": 5.0,
+      "max_damage": 70,
+      "sword_type": [
+        "bewitched"
+      ]
+    },
+    "render": {
+      "model": "slashblade:model/named/sange/sange.obj",
+      "texture": "slashblade:model/named/sange/white.png"
+    }
+  },
+  "koseki": {
+    "enchantments": [
+      {
+        "id": "minecraft:power",
+        "lvl": 2
+      }
+    ],
+    "name": "slashblade:koseki",
+    "properties": {
+      "attack_base": 5.0,
+      "max_damage": 70,
+      "slash_art": "slashblade:drive_vertical",
+      "special_effects": [
+        "slashblade:wither_edge"
+      ],
+      "sword_type": [
+        "bewitched"
+      ]
+    },
+    "render": {
+      "carry_type": "ninja",
+      "model": "slashblade:model/named/dios/dios.obj",
+      "summon_sword_color": 3158064,
+      "texture": "slashblade:model/named/dios/koseki.png"
+    }
+  },
+  "muramasa": {
+    "name": "slashblade:muramasa",
+    "properties": {
+      "attack_base": 7.0,
+      "max_damage": 50,
+      "slash_art": "slashblade:drive_vertical"
+    },
+    "render": {
+      "model": "slashblade:model/named/muramasa/muramasa.obj",
+      "texture": "slashblade:model/named/muramasa/muramasa.png"
+    }
+  },
+  "orotiagito": {
+    "name": "slashblade:orotiagito",
+    "properties": {
+      "attack_base": 7.0,
+      "max_damage": 60,
+      "slash_art": "slashblade:wave_edge",
+      "sword_type": [
+        "bewitched"
+      ]
+    },
+    "render": {
+      "model": "slashblade:model/named/agito.obj",
+      "texture": "slashblade:model/named/orotiagito.png"
+    }
+  },
+  "orotiagito_rust": {
+    "name": "slashblade:orotiagito_rust",
+    "properties": {
+      "attack_base": 3.0,
+      "max_damage": 60,
+      "sword_type": [
+        "sealed"
+      ]
+    },
+    "render": {
+      "model": "slashblade:model/named/agito.obj",
+      "texture": "slashblade:model/named/agito_rust_true.png"
+    }
+  },
+  "orotiagito_sealed": {
+    "name": "slashblade:orotiagito_sealed",
+    "properties": {
+      "attack_base": 5.0,
+      "max_damage": 60,
+      "slash_art": "slashblade:wave_edge"
+    },
+    "render": {
+      "model": "slashblade:model/named/agito.obj",
+      "texture": "slashblade:model/named/agito_true.png"
+    }
+  },
+  "rodai_diamond": {
+    "name": "slashblade:rodai_diamond",
+    "properties": {
+      "attack_base": 7.0,
+      "max_damage": 1561
+    },
+    "render": {
+      "carry_type": "default",
+      "texture": "slashblade:model/rodai_diamond.png"
+    }
+  },
+  "rodai_golden": {
+    "name": "slashblade:rodai_golden",
+    "properties": {
+      "attack_base": 2.0,
+      "max_damage": 33
+    },
+    "render": {
+      "carry_type": "default",
+      "texture": "slashblade:model/rodai_golden.png"
+    }
+  },
+  "rodai_iron": {
+    "name": "slashblade:rodai_iron",
+    "properties": {
+      "max_damage": 250
+    },
+    "render": {
+      "carry_type": "default",
+      "texture": "slashblade:model/rodai_iron.png"
+    }
+  },
+  "rodai_netherite": {
+    "name": "slashblade:rodai_netherite",
+    "properties": {
+      "attack_base": 8.0,
+      "max_damage": 2031
+    },
+    "render": {
+      "carry_type": "default",
+      "texture": "slashblade:model/rodai_netherite.png"
+    }
+  },
+  "rodai_stone": {
+    "name": "slashblade:rodai_stone",
+    "properties": {
+      "attack_base": 3.0,
+      "max_damage": 132
+    },
+    "render": {
+      "carry_type": "default",
+      "texture": "slashblade:model/rodai_stone.png"
+    }
+  },
+  "rodai_wooden": {
+    "name": "slashblade:rodai_wooden",
+    "properties": {
+      "attack_base": 2.0,
+      "max_damage": 60
+    },
+    "render": {
+      "carry_type": "default",
+      "texture": "slashblade:model/rodai_wooden.png"
+    }
+  },
+  "ruby": {
+    "name": "slashblade:ruby",
+    "properties": {
+      "attack_base": 5.0,
+      "max_damage": 45
+    },
+    "render": {
+      "carry_type": "default",
+      "texture": "slashblade:model/ruby.png"
+    }
+  },
+  "sabigatana": {
+    "name": "slashblade:sabigatana",
+    "properties": {
+      "attack_base": 3.0
+    },
+    "render": {
+      "model": "slashblade:model/named/muramasa/muramasa.obj",
+      "texture": "slashblade:model/named/muramasa/sabigatana.png"
+    }
+  },
+  "sabigatana_broken": {
+    "name": "slashblade:sabigatana",
+    "properties": {
+      "attack_base": 3.0,
+      "sword_type": [
+        "broken",
+        "sealed"
+      ]
+    },
+    "render": {
+      "model": "slashblade:model/named/muramasa/muramasa.obj",
+      "texture": "slashblade:model/named/muramasa/sabigatana.png"
+    }
+  },
+  "sange": {
+    "name": "slashblade:sange",
+    "properties": {
+      "attack_base": 6.0,
+      "max_damage": 70,
+      "slash_art": "slashblade:void_slash",
+      "sword_type": [
+        "bewitched"
+      ]
+    },
+    "render": {
+      "model": "slashblade:model/named/sange/sange.obj",
+      "texture": "slashblade:model/named/sange/sange.png"
+    }
+  },
+  "tagayasan": {
+    "enchantments": [
+      {
+        "id": "minecraft:smite",
+        "lvl": 3
+      },
+      {
+        "id": "minecraft:unbreaking",
+        "lvl": 3
+      }
+    ],
+    "name": "slashblade:tagayasan",
+    "properties": {
+      "attack_base": 5.0,
+      "max_damage": 70,
+      "slash_art": "slashblade:drive_vertical",
+      "sword_type": [
+        "bewitched"
+      ]
+    },
+    "render": {
+      "carry_type": "katana",
+      "texture": "slashblade:model/named/tagayasan.png"
+    }
+  },
+  "yamato": {
+    "enchantments": [
+      {
+        "id": "minecraft:soul_speed",
+        "lvl": 2
+      },
+      {
+        "id": "minecraft:power",
+        "lvl": 5
+      },
+      {
+        "id": "minecraft:feather_falling",
+        "lvl": 4
+      }
+    ],
+    "name": "slashblade:yamato",
+    "properties": {
+      "attack_base": 7.0,
+      "sword_type": [
+        "bewitched"
+      ]
+    },
+    "render": {
+      "carry_type": "default",
+      "model": "slashblade:model/named/yamato.obj",
+      "texture": "slashblade:model/named/yamato.png"
+    }
+  },
+  "yamato_broken": {
+    "name": "slashblade:yamato",
+    "properties": {
+      "attack_base": 7.0,
+      "sword_type": [
+        "broken",
+        "sealed"
+      ]
+    },
+    "render": {
+      "carry_type": "default",
+      "model": "slashblade:model/named/yamato.obj",
+      "texture": "slashblade:model/named/yamato.png"
+    }
+  },
+  "yasha": {
+    "name": "slashblade:yasha",
+    "properties": {
+      "attack_base": 6.0,
+      "max_damage": 70,
+      "slash_art": "slashblade:sakura_end"
+    },
+    "render": {
+      "model": "slashblade:model/named/yasha/yasha.obj",
+      "texture": "slashblade:model/named/yasha/yasha.png"
+    }
+  },
+  "yasha_true": {
+    "name": "slashblade:yasha_true",
+    "properties": {
+      "attack_base": 6.0,
+      "max_damage": 70,
+      "slash_art": "slashblade:circle_slash",
+      "sword_type": [
+        "bewitched"
+      ]
+    },
+    "render": {
+      "model": "slashblade:model/named/yasha/yasha_true.obj",
+      "texture": "slashblade:model/named/yasha/yasha.png"
+    }
+  },
+  "yuzukitukumo": {
+    "enchantments": [
+      {
+        "id": "minecraft:fire_aspect"
+      },
+      {
+        "id": "minecraft:sharpness",
+        "lvl": 4
+      },
+      {
+        "id": "minecraft:unbreaking",
+        "lvl": 3
+      }
+    ],
+    "name": "slashblade:yuzukitukumo",
+    "properties": {
+      "attack_base": 6.0,
+      "slash_art": "slashblade:drive_horizontal",
+      "sword_type": [
+        "bewitched"
+      ]
+    },
+    "render": {
+      "model": "slashblade:model/named/agito.obj",
+      "texture": "slashblade:model/named/a_tukumo.png"
+    }
+  },
+  "kirisaya": {
+    "enchantments": [
+      {
+        "id": "minecraft:unbreaking",
+        "lvl": 3
+      },
+      {
+        "id": "minecraft:power",
+        "lvl": 5
+      }
+    ],
+    "name": "slashblade_addon:kirisaya",
+    "properties": {
+      "attack_base": 3.0,
+      "max_damage": 11,
+      "slash_art": "slashblade:drive_horizontal",
+      "special_effects": [
+        "slashblade_addon:burst_drive"
+      ],
+      "sword_type": [
+        "bewitched"
+      ]
+    },
+    "render": {
+      "carry_type": "katana",
+      "model": "slashblade_addon:model/kirisaya/kirisaya.obj",
+      "summon_sword_color": 16739071,
+      "texture": "slashblade_addon:model/kirisaya/kirisaya.png"
+    }
+  }
+}

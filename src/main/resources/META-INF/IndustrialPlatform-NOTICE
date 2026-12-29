@@ -1,0 +1,4 @@
+Industrial Platform 2.0.1 — TeamNebula
+https://github.com/Qi-Month/IndustrialPlatform/tree/52951bd126775bb996a0917d197ebddb9c6a988f
+2026-12-27: adapted for GTNH Thing, Forge 1.7.10. Modified implementation under com.gtnhthing.platform; converted texture UVs, localization and legacy registry mappings. Original NBT structures retained.
+Upstream LICENSE: GNU AGPL v3 (see IndustrialPlatform-LICENSE). Upstream gradle.properties separately states GNU LGPLv3. No claim of relicensing upstream material.

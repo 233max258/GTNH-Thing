@@ -9,6 +9,8 @@
   },
   "package": "com.gtnhthing.coremod.mixin",
   "mixins": [
+    "TwilightBladeUncraftingMixin",
+    "TwilightBladeInputMixin",
     "EioAbstractConduitMixin",
     "EioAdvancedLiquidConduitMixin",
     "EioEnderLiquidConduitMixin",
@@ -24,6 +26,7 @@
   "client": [
     "EcoWorkstationOverlayMixin",
     "StoreQuickCraftRenderMixin",
+    "BladePoseMixin",
     "NeiItemHistoryMixin",
     "NeiBookmarkHistoryMixin",
     "NeiStockMixin",

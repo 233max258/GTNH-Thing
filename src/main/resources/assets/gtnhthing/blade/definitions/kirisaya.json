@@ -1,0 +1,30 @@
+{
+  "enchantments": [
+    {
+      "id": "minecraft:unbreaking",
+      "lvl": 3
+    },
+    {
+      "id": "minecraft:power",
+      "lvl": 5
+    }
+  ],
+  "name": "slashblade_addon:kirisaya",
+  "properties": {
+    "attack_base": 3.0,
+    "max_damage": 11,
+    "slash_art": "slashblade:drive_horizontal",
+    "special_effects": [
+      "slashblade_addon:burst_drive"
+    ],
+    "sword_type": [
+      "bewitched"
+    ]
+  },
+  "render": {
+    "carry_type": "katana",
+    "model": "slashblade_addon:model/kirisaya/kirisaya.obj",
+    "summon_sword_color": 16739071,
+    "texture": "slashblade_addon:model/kirisaya/kirisaya.png"
+  }
+}

@@ -49,6 +49,7 @@ public final class GTNHThingConfig {
         config.load();
         com.gtnhthing.eio.EioOptConfig.load(config);
         com.gtnhthing.storage.StoreRegistry.configure(config);
+        com.gtnhthing.platform.PlatformModule.configure(config);
         config.getCategory("buses")
             .setLanguageKey("gtnhthing.config.buses");
         busSpeed = config

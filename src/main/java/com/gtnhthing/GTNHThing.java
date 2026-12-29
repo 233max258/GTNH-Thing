@@ -44,6 +44,8 @@ public class GTNHThing {
         com.gtnhthing.config.GTNHThingConfig.load(event);
         com.gtnhthing.vajra.VajraMod.preInit();
         com.gtnhthing.storage.StoreRegistry.register();
+        com.gtnhthing.platform.PlatformModule.register();
+        com.gtnhthing.blade.BladeCombat.register();
         proxy.preInit();
         MinecraftForge.EVENT_BUS.register(this);
         // The Ctrl+hammer's crafting plans outlive the terminal container they start from.
@@ -57,6 +59,7 @@ public class GTNHThing {
         NetworkRegistry.INSTANCE.registerGuiHandler(instance, new InventoryHandler());
         com.gtnhthing.vajra.VajraMod.registerGTTools("Init");
         com.gtnhthing.storage.StoreRecipes.register();
+        com.gtnhthing.platform.PlatformModule.recipes();
         com.gtnhthing.storage.StoreBus.register();
         proxy.init();
     }
@@ -65,11 +68,18 @@ public class GTNHThing {
     public void loadComplete(cpw.mods.fml.common.event.FMLLoadCompleteEvent event) {
         com.gtnhthing.vajra.VajraMod.registerGTTools("LoadComplete");
         if (Boolean.getBoolean("gtnhthing.checkStorage")) com.gtnhthing.storage.StoreChecks.run();
+        if (Boolean.getBoolean("gtnhthing.checkPlatform")) com.gtnhthing.platform.PlatformChecks.run();
+    }
+
+    @Mod.EventHandler
+    public void bladeStop(cpw.mods.fml.common.event.FMLServerStoppedEvent event) {
+        com.gtnhthing.blade.BladeCombat.reset();
     }
 
     @Mod.EventHandler
     public void postInit(FMLPostInitializationEvent event) {
         com.gtnhthing.vajra.VajraMod.postInit();
+        com.gtnhthing.blade.BambooBlades.recipes();
         proxy.postInit();
     }
 }

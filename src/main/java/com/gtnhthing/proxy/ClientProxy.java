@@ -20,6 +20,8 @@ public class ClientProxy extends CommonProxy {
             .register(this);
         com.gtnhthing.pigmee.client.PigmeeClient.register();
         com.gtnhthing.storage.StoreRenderer.register();
+        com.gtnhthing.platform.PlatformClient.register();
+        com.gtnhthing.blade.BladeInput.register();
         net.minecraftforge.common.MinecraftForge.EVENT_BUS.register(new com.gtnhthing.storage.StoreTooltips());
         com.gtnhthing.client.WcwtKeys.register();
         if (Loader.isModLoaded("EnderIO")) {
@@ -44,6 +46,7 @@ public class ClientProxy extends CommonProxy {
             // The drive panel hangs exactly where NEI's item column is, so NEI hides that column
             // while the drive screen covers it - see NeiPanelAvoidance.
             com.gtnhthing.integration.NeiPanelAvoidance.register();
+            com.gtnhthing.platform.PlatformInfo.register();
         }
     }
 
