@@ -43,9 +43,26 @@ jobs:
           # Sources jars are published as well: the reference mod ships one too.
           test -n "$(ls build/libs/*.jar 2>/dev/null)" || { echo "no jar produced"; exit 1; }
 
+      # A hand-written changelog at docs/releases/<tag>.md wins; otherwise GitHub generates notes.
+      - name: Pick release notes
+        id: notes
+        run: |
+          if [ -f "docs/releases/${GITHUB_REF_NAME}.md" ]; then
+            echo "path=docs/releases/${GITHUB_REF_NAME}.md" >> "$GITHUB_OUTPUT"
+          fi
+
       - uses: softprops/action-gh-release@v2
+        if: steps.notes.outputs.path == ''
         with:
           files: build/libs/*.jar
           draft: false
           prerelease: false
           generate_release_notes: true
+
+      - uses: softprops/action-gh-release@v2
+        if: steps.notes.outputs.path != ''
+        with:
+          files: build/libs/*.jar
+          draft: false
+          prerelease: false
+          body_path: ${{ steps.notes.outputs.path }}
