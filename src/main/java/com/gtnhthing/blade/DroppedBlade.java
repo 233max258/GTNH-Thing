@@ -32,6 +32,16 @@ public final class DroppedBlade extends Entity {
         }
     }
 
+    /** Spawns a standing blade entity (used by r87 boss drops). Returns null if the world rejects it. */
+    static DroppedBlade spawn(World world, double x, double y, double z, ItemStack stack, float yaw) {
+        if (world == null || world.isRemote || !BladeItem.isBlade(stack)) return null;
+        DroppedBlade stand = new DroppedBlade(world);
+        stand.setPositionAndRotation(x, y, z, yaw, 0);
+        stand.setBlade(stack.copy(), stand.rand.nextInt(2));
+        if (!world.spawnEntityInWorld(stand) || stand.isDead) return null;
+        return stand;
+    }
+
     static boolean convert(EntityItem drop) {
         if (drop.worldObj.isRemote || drop.isDead
             || !drop.getEntityData()
@@ -165,6 +175,8 @@ public final class DroppedBlade extends Entity {
 
     private boolean take(EntityPlayer player) {
         if (isDead || player.getHeldItem() != null || blade() == null) return false;
+        if (blade().getItem() == BladeItem.ALL.get("yamato_broken") && !player.capabilities.isCreativeMode
+            && player.experienceLevel < 30) return false;
         if (worldObj.isRemote) return true;
         if (!(player instanceof net.minecraft.entity.player.EntityPlayerMP)
             || player instanceof net.minecraftforge.common.util.FakePlayer

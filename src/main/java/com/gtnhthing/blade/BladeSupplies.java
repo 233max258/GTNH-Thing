@@ -29,9 +29,11 @@ public final class BladeSupplies extends Item {
 
     static final String[] IDS = { "proudsoul", "proudsoul_tiny", "proudsoul_ingot", "proudsoul_sphere",
         "proudsoul_crystal", "proudsoul_trapezohedron", "bladestand_1", "bladestand_1w", "bladestand_2",
-        "bladestand_2w", "bladestand_s", "bladestand_v" };
+        "bladestand_2w", "bladestand_s", "bladestand_v", "fpnmcore" };
     static final String[] MODELS = { "soul", "tiny", "ingot", "sphere", "crystal", "trapezohedron", "stand_1",
-        "stand_w_1", "stand_2", "stand_w_2", "stand_s", "stand_v" };
+        "stand_w_1", "stand_2", "stand_w_2", "stand_s", "stand_v", "sphere" };
+    /** Dedicated subtype so the Murasama add-on core never stacks with ordinary 耀魂宝珠. */
+    public static final int FPN_CORE = 12;
     static final String[] ARTS = { "judgement_cut", "sakura_end", "void_slash", "circle_slash", "drive_vertical",
         "drive_horizontal", "wave_edge", "piercing" };
     static final String SA = "SpecialAttackType", SE = "SpecialEffectType";
@@ -139,6 +141,8 @@ public final class BladeSupplies extends Item {
                 return EnumRarity.rare;
             case 5:
                 return EnumRarity.epic;
+            case FPN_CORE:
+                return EnumRarity.rare;
             default:
                 return EnumRarity.common;
         }
@@ -147,7 +151,7 @@ public final class BladeSupplies extends Item {
     @Override
     @SideOnly(Side.CLIENT)
     public boolean hasEffect(ItemStack s, int pass) {
-        return s.getItemDamage() < 6;
+        return s.getItemDamage() < 6 || s.getItemDamage() == FPN_CORE;
     }
 
     @Override
@@ -156,6 +160,7 @@ public final class BladeSupplies extends Item {
         String art = value(s, SA), effect = value(s, SE);
         if (!art.isEmpty()) lines.add("SA:" + StatCollector.translateToLocal("gtnhthing.slash_art.slashblade." + art));
         if (!effect.isEmpty()) lines.add("SE:" + StatCollector.translateToLocal("gtnhthing.blade.tip." + effect));
+        if (s.getItemDamage() == FPN_CORE) lines.add(StatCollector.translateToLocal("gtnhthing.blade.tip.fpncore"));
     }
 
     @Override

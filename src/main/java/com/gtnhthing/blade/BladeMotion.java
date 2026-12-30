@@ -147,8 +147,38 @@ final class BladeMotion {
     }
 
     private Key rest(String bone) {
+        return socketAt(bone, 0);
+    }
+
+    Key socketAt(String bone, float frame) {
         String parent = PARENTS.get(bone);
-        return compose(parent == null ? new Key() : rest(parent), sample(bone, 0));
+        return compose(parent == null ? new Key() : socketAt(parent, frame), sample(bone, frame));
+    }
+
+    private static float smooth(float t) {
+        t = Math.max(0, Math.min(1, t));
+        return t * t * (3 - 2 * t);
+    }
+
+    // Blend the composed weapon socket, never the frame numbers of unrelated VMD clips.
+    private Key dualSample(String bone, String name, float age, boolean left) {
+        boolean weapon = this == MAIN;
+        Key idle = weapon ? rest(bone) : new Key();
+        if (name == null) return idle;
+        BladeRules.Move move = BladeRules.MOVES.get(name);
+        float frame = left ? DualBlades.leftFrame(name, age) : BladeRules.visualFrame(name, age);
+        Key pose = weapon ? socketAt(bone, frame) : sample(bone, frame);
+        float end = move.duration() / 50;
+        float recover = smooth((age - move.gate - 2 - (left ? .65f : 0)) / (end - move.gate - 2 - (left ? .65f : 0)));
+        return recover == 0 ? pose : blend(pose, idle, recover);
+    }
+
+    Key dual(String bone, BladePackets.Snapshot s, float age, boolean left) {
+        Key current = dualSample(bone, s.name, age, left);
+        boolean leadLeft = s.name.equals("dual_3") || s.name.equals("dual_5");
+        float mix = smooth(age / (left == leadLeft ? .9f : 1.35f));
+        if (mix >= 1) return current;
+        return blend(dualSample(bone, s.priorDual, s.priorAge, left), current, mix);
     }
 
     static Key idleSocket(String bone) {
@@ -243,7 +273,27 @@ final class BladeMotion {
         k.rotate();
     }
 
+    private static void samePose(Key a, Key b) {
+        float dot = Math.abs(a.qx * b.qx + a.qy * b.qy + a.qz * b.qz + a.w * b.w);
+        if (!(dot > .9999f && Math.abs(a.x - b.x) + Math.abs(a.y - b.y) + Math.abs(a.z - b.z) < .001f))
+            throw new IllegalStateException("Dual motion discontinuity");
+    }
+
     static void verify() {
+        for (int i = 1; i <= 6; i++) {
+            BladePackets.Snapshot old = new BladePackets.Snapshot(), next = new BladePackets.Snapshot();
+            old.name = "dual_" + i;
+            next.name = "dual_" + (i % 6 + 1);
+            BladeRules.Move move = BladeRules.MOVES.get(old.name);
+            next.origin = move.gate + (i == 6 ? 4 : 0);
+            next.transitionFrom(old);
+            for (boolean left : new boolean[] { false, true }) {
+                samePose(MAIN.dual("hardpointA", old, next.origin, left), MAIN.dual("hardpointA", next, 0, left));
+                samePose(BODY.dual("right arm", old, next.origin, left), BODY.dual("right arm", next, 0, left));
+                samePose(MAIN.dual("hardpointA", old, move.duration() / 50, left), MAIN.rest("hardpointB"));
+            }
+        }
+        cpw.mods.fml.common.FMLLog.info("[Blade] Dual transitions and sheathing PASS: 6 stages, both hands");
         Key a = idleSocket("hardpointA"), b = idleSocket("hardpointB"), closed = sheathedSocket();
         float dotAB = a.qx * b.qx + a.qy * b.qy + a.qz * b.qz + a.w * b.w;
         if (Math.abs(a.x - b.x) + Math.abs(a.y - b.y) + Math.abs(a.z - b.z) > .0001f || Math.abs(dotAB) < .99999f)

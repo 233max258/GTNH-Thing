@@ -35,6 +35,12 @@ public class ItemSlashBlade extends BladeItem implements BladeItem.Addon {
         defaultBaseAttackModifier = attack;
     }
 
+    /** The ABI placeholder items (slashblade / slashbladeWrapper) are never shown in the creative tab. */
+    @Override
+    @cpw.mods.fml.relauncher.SideOnly(cpw.mods.fml.relauncher.Side.CLIENT)
+    public void getSubItems(net.minecraft.item.Item item, net.minecraft.creativetab.CreativeTabs tab,
+        java.util.List<ItemStack> out) {}
+
     public static final TagPropertyBoolean IsBroken = new TagPropertyBoolean("isBroken");
     public static final TagPropertyFloat AttackAmplifier = new TagPropertyFloat("AttackAmplifier");
 
@@ -245,6 +251,25 @@ public class ItemSlashBlade extends BladeItem implements BladeItem.Addon {
                     getComboSequence(stack.getTagCompound())));
         }
         return true;
+    }
+
+    @Override
+    public boolean powerEffect(ItemStack stack, net.minecraft.entity.player.EntityPlayer player, String key) {
+        if (player.worldObj.isRemote || player.experienceLevel < 35
+            || !stack.hasTagCompound()
+            || !stack.getTagCompound()
+                .getCompoundTag("SB.SEffect")
+                .hasKey(key, 99)
+            || stack.getItemDamage() >= stack.getMaxDamage()
+            || IsBroken.get(stack.getTagCompound())) return false;
+        String name = stack.getTagCompound()
+            .getString("CurrentItemName");
+        int cost;
+        if ("HS_bloodRev".equals(key) && name.equals("flammpfeil.slashblade.named.bloodrev_extra")) cost = 10000;
+        else if ("CraftRevSE".equals(key) && name.equals("flammpfeil.slashblade.named.craftrev_extra")) cost = 100000;
+        else return false;
+        return player.capabilities.isCreativeMode
+            || ic2.api.item.ElectricItem.manager.discharge(stack, cost, Integer.MAX_VALUE, true, false, false) > 0;
     }
 
     private ItemStack repair;

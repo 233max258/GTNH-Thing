@@ -17,17 +17,17 @@ import mods.flammpfeil.slashblade.named.event.LoadEvent;
 import mods.flammpfeil.slashblade.stats.AchievementList;
 import mods.flammpfeil.slashblade.util.SlashBladeAchievementCreateEvent;
 
-/** Development-only add-on registration bridge. Never load alongside the original mod. */
+/** Embedded legacy namespace for existing worlds. */
 @Mod(
     modid = SlashBlade.modid,
-    name = "GTNH Thing BladeCompat (registration test)",
+    name = "GTNH Thing | SlashBlade",
     version = "0.0.1",
     dependencies = "required-after:gtnhthing")
 public class SlashBlade {
 
     public static final String modid = "flammpfeil.slashblade";
     public static final EventBus InitEventBus = new EventBus();
-    public static final SlashBladeTab tab = new SlashBladeTab();
+    public static final SlashBladeTab tab = SlashBladeTab.get();
     public static ItemSlashBladeNamed bladeNamed;
     public static ItemSlashBlade weapon;
     public static ItemSlashBladeWrapper wrapBlade;
@@ -49,7 +49,8 @@ public class SlashBlade {
         GameRegistry.registerItem(bladeNamed.setUnlocalizedName("flammpfeil.slashblade.named"), "slashbladeNamed");
         GameRegistry.registerItem(weapon.setUnlocalizedName("flammpfeil.slashblade"), "slashblade");
         proudSoul = new Item().setHasSubtypes(true)
-            .setUnlocalizedName("flammpfeil.slashblade.proudsoul");
+            .setUnlocalizedName("flammpfeil.slashblade.proudsoul")
+            .setTextureName("flammpfeil.slashblade:proudsoul");
         GameRegistry.registerItem(proudSoul, "proudsoul");
         String[] keys = { "ingot_bladesoul", "sphere_bladesoul" };
         for (int i = 1; i <= keys.length; ++i) {
@@ -103,6 +104,7 @@ public class SlashBlade {
     public void finish(FMLPostInitializationEvent event) {
         InitEventBus.post(new LoadEvent.PostInitEvent(event));
         InitEventBus.post(new SlashBladeAchievementCreateEvent());
+        GtnhLocalizedRecipes.apply();
         for (String key : ItemSlashBladeNamed.NamedBlades) {
             ItemStack result = getCustomBlade(key);
             if (result == null) throw new IllegalStateException("Unresolved blade: " + key);
@@ -135,6 +137,7 @@ public class SlashBlade {
     }
 
     private static void checkRF(ItemStack sample) {
+        com.gtnhthing.blade.BladeCombat.verifyOverSlash(sample.copy());
         cofh.api.energy.IEnergyContainerItem rf = (cofh.api.energy.IEnergyContainerItem) sample.getItem();
         int before = rf.getEnergyStored(sample), amount = rf.receiveEnergy(sample, 2000000, true);
         if (amount <= 0 || rf.getEnergyStored(sample) != before

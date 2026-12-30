@@ -118,6 +118,7 @@ public class ClientProxy extends CommonProxy {
         if (Loader.isModLoaded("bogosorter")) com.gtnhthing.storage.StoreBogo.register();
         if (Loader.isModLoaded("NotEnoughItems")) {
             com.gtnhthing.integration.NeiIntegration.registerProcessing();
+            if (Loader.isModLoaded("BambooMod")) com.gtnhthing.integration.BambooNei.register();
         }
     }
 }

@@ -28,10 +28,14 @@ final class BladeDrives {
         float burstScale;
 
         Drive(Vec3 pos, Vec3 dir, float speed, float roll, float damage, int life, boolean multi) {
+            this(pos, dir, speed, roll, damage, life, multi, 1f);
+        }
+
+        private Drive(Vec3 pos, Vec3 dir, float speed, float roll, float damage, int life, boolean multi, float scale) {
             this.pos = pos;
             this.roll = roll;
             this.life = life;
-            this.damage = Math.max(1, damage);
+            this.damage = Math.max(1, damage) * scale;
             hit = multi ? null : new HashSet<>();
             velocity = Vec3.createVectorHelper(dir.xCoord * speed, dir.yCoord * speed, dir.zCoord * speed);
         }
@@ -158,6 +162,34 @@ final class BladeDrives {
         }
     }
 
+    void focused(Vec3 eye, float yaw, float pitch, java.util.Random random, float speed, float damage, int life,
+        boolean multi) {
+        for (int i = 0; i < 9; i++) {
+            // Soft central scatter: no fixed ray, ring or mirrored pairs.
+            double horizontal, vertical;
+            if (i < 5) {
+                double angle = random.nextDouble() * Math.PI * 2;
+                double radius = Math.toRadians(15 * random.nextDouble());
+                horizontal = radius * Math.cos(angle);
+                vertical = radius * Math.sin(angle);
+            } else {
+                horizontal = Math.toRadians(random.nextDouble() * 90 - 45);
+                vertical = Math.toRadians(random.nextDouble() * 90 - 45);
+            }
+            // Independent angles projected onto the camera's horizontal and vertical planes.
+            Vec3 local = Vec3.createVectorHelper(-Math.tan(horizontal), -Math.tan(vertical), 1)
+                .normalize();
+            float roll = 30 + random.nextFloat() * 120;
+            double x = Math.toRadians(pitch), y = Math.toRadians(yaw);
+            double forward = local.zCoord * Math.cos(x) + local.yCoord * Math.sin(x);
+            Vec3 aim = Vec3.createVectorHelper(
+                local.xCoord * Math.cos(y) - forward * Math.sin(y),
+                local.yCoord * Math.cos(x) - local.zCoord * Math.sin(x),
+                local.xCoord * Math.sin(y) + forward * Math.cos(y));
+            add(new Drive(eye, aim, speed, roll, damage, life * 2, multi, .5f));
+        }
+    }
+
     static Vec3 direction(double yaw, double pitch) {
         double y = Math.toRadians(yaw), x = Math.toRadians(pitch);
         return Vec3.createVectorHelper(-Math.sin(y) * Math.cos(x), -Math.sin(x), Math.cos(y) * Math.cos(x));
@@ -236,6 +268,37 @@ final class BladeDrives {
     }
 
     static void verify() {
+        java.util.Random rng = new java.util.Random(91);
+        for (int pitch : new int[] { -90, -24, 0, 60, 90 }) {
+            Set<Integer> bins = new HashSet<>();
+            double centralSum = 0;
+            for (int n = 0; n < 128; n++) {
+                BladeDrives fan = new BladeDrives();
+                fan.focused(Vec3.createVectorHelper(0, 0, 0), 173, pitch, rng, .5f, 4, 10, true);
+                if (fan.size() != 9) throw new IllegalStateException("OverSlash count");
+                int index = 0;
+                for (Drive shot : fan.active) {
+                    Vec3 v = shot.velocity;
+                    double forward = v.dotProduct(direction(173, pitch));
+                    double h = Math.toDegrees(Math.atan2(v.dotProduct(direction(263, 0)), forward));
+                    double a = Math.toDegrees(Math.atan2(v.dotProduct(direction(173, pitch + 90)), forward));
+                    if (Math.abs(h) > 45 || Math.abs(a) > 45 || shot.hit != null || shot.damage != 2)
+                        throw new IllegalStateException("OverSlash fan");
+                    if (index++ < 5) {
+                        double radius = Math.hypot(h, a);
+                        if (radius > 15.001) throw new IllegalStateException("OverSlash center");
+                        centralSum += radius;
+                    } else bins.add((int) ((h + 45) / 15) * 6 + (int) ((a + 45) / 15));
+                    while (++shot.age < shot.life) shot.advance();
+                    if (Math.abs(shot.pos.lengthVector() - 16.033) > .01)
+                        throw new IllegalStateException("OverSlash range");
+                }
+            }
+            if (bins.size() != 36 || Math.abs(centralSum / (128 * 5) - 7.5) > 1)
+                throw new IllegalStateException("OverSlash distribution");
+        }
+        cpw.mods.fml.common.FMLLog
+            .info("[Blade] OverSlash Focus: 5 center + 4 wide, 90x90, half damage and range PASS");
         BladeDrives storm = new BladeDrives();
         for (float angle : new float[] { -61, 138, 45, 170 }) {
             storm.burst(Vec3.createVectorHelper(0, 0, 0), Vec3.createVectorHelper(0, 0, 1), angle, 0, 3);

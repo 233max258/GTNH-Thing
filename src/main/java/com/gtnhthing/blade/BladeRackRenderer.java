@@ -86,26 +86,29 @@ final class BladeRackRenderer extends Render implements IItemRenderer {
     @Override
     public void renderItem(ItemRenderType type, ItemStack s, Object... data) {
         int id = s.getItemDamage();
-        if (id < 0 || id >= 12) return;
+        // The Murasama FPN core reuses the sphere display model; previously meta >= 12 returned
+        // early and the item rendered completely blank in inventories and NEI.
+        int model = id == BladeSupplies.FPN_CORE ? 3 : id;
+        if (model < 0 || model >= meshes.length) return;
         BladeRenderer.begin();
         try {
             GL11.glEnable(GL11.GL_DEPTH_TEST);
             GL11.glDepthMask(true);
             GL11.glAlphaFunc(GL11.GL_GREATER, .01f);
             if (type == ItemRenderType.INVENTORY) {
-                boolean wall = BladeSupplies.wall(id);
-                GL11.glTranslatef(wall ? 4 : 8, wall ? 9 : id < 6 || id == 11 ? 8 : 5, 12);
-                float k = id == 11 ? 11.2f : 14.4f;
+                boolean wall = BladeSupplies.wall(model);
+                GL11.glTranslatef(wall ? 4 : 8, wall ? 9 : model < 6 || model == 11 ? 8 : 5, 12);
+                float k = model == 11 ? 11.2f : 14.4f;
                 GL11.glScalef(k, -k, k);
-                GL11.glRotatef(id < 6 ? 10 : 30, 1, 0, 0);
-                if (id >= 6) GL11.glRotatef(315, 0, 1, 0);
+                GL11.glRotatef(model < 6 ? 10 : 30, 1, 0, 0);
+                if (model >= 6) GL11.glRotatef(315, 0, 1, 0);
             } else {
                 if (type != ItemRenderType.ENTITY) GL11.glTranslatef(.5f, .5f, .5f);
                 GL11.glScalef(.65f, .65f, .65f);
             }
             GL11.glTranslatef(-.5f, -.5f, -.5f);
-            mesh(id);
-            if (id < 6) BladeRenderer.glint(meshes[id], "display");
+            mesh(model);
+            if (model < 6) BladeRenderer.glint(meshes[model], "display");
         } finally {
             BladeRenderer.end();
         }

@@ -63,7 +63,21 @@ final class BladeChecks {
         check(
             BladeCombat.burstDamage(4, .5f, 4, 30, 10) == 4 && BladeCombat.burstDamage(4, .5f, 5, 30, 10) == 12,
             "BurstDrive rank");
-        check(BladeRules.MOVES.size() == 92, "registry");
+        check(BladeRules.MOVES.size() == 98, "registry");
+        int leftHits = 0;
+        for (int i = 1; i <= 6; i++) {
+            String name = "dual_" + i;
+            BladeRules.Move m = BladeRules.MOVES.get(name);
+            check(DualBlades.stage(name) == i - 1 && m.gate * 50 < m.duration(), "dual gate");
+            for (BladeRules.Hit h : m.hits) {
+                check(h.tick < m.gate && (!h.left || DualBlades.leftFrame(name, h.tick) > 0), "dual hit");
+                if (h.left) leftHits++;
+            }
+        }
+        check(leftHits == 6, "dual left hand");
+        cpw.mods.fml.common.FMLLog.info(
+            "[Blade] Dual timeline PASS: six stages, six strikes per hand; Backhand=%s",
+            cpw.mods.fml.common.Loader.isModLoaded("backhand"));
         check(BladeItem.ALL.size() == 32, "blade definitions");
         net.minecraft.item.ItemStack kiri = BladeItem.ALL.get("kirisaya")
             .create();
@@ -336,7 +350,7 @@ final class BladeChecks {
             }
             check(m.frame(0) == m.start, "motion start");
         }
-        check(hits == 87, "scheduled hits");
+        check(hits == 99, "scheduled hits");
         check(
             BladeRules.MOVES.get("piercing").end == 28 && BladeRules.MOVES.get("piercing_2").start == 29,
             "1.21.1 piercing transition");
@@ -436,6 +450,6 @@ final class BladeChecks {
                 && BladeRules.swords(BladeRules.Formation.STORM, 5) == 6,
             "sword count");
         cpw.mods.fml.common.FMLLog
-            .info("[Blade] PASS: 92 states, 87 scheduled slashes, branches, ranks, charge and formation rules");
+            .info("[Blade] PASS: 98 states, 99 scheduled slashes, branches, ranks, charge and formation rules");
     }
 }

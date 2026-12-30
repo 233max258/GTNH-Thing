@@ -158,8 +158,26 @@ public final class BladeRack extends Entity {
             } else removeRack(p.capabilities.isCreativeMode);
             return true;
         }
-        if (source.isExplosion()) removeRack(false);
+        if (source.isExplosion()) {
+            // r87 Koseki: a single rack holding 无名「无名」 hit by a wither's explosion becomes 枯石大刀.
+            if (source.getEntity() instanceof net.minecraft.entity.boss.EntityWither
+                && "explosion.player".equals(source.getDamageType())
+                && isSingleRack()
+                && blade() != null
+                && blade().getItem() instanceof BladeItem item
+                && "slashblade".equals(item.id)) {
+                display(BladeItem.named("koseki"));
+                playSound("random.anvil_land", 1f, 1f);
+                return true;
+            }
+            removeRack(false);
+        }
         return true;
+    }
+
+    private boolean isSingleRack() {
+        int id = kind();
+        return id != 8 && id != 9;
     }
 
     private void consume(EntityPlayer p, ItemStack s) {

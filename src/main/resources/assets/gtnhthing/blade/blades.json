@@ -2,8 +2,11 @@
   "slashblade_wood": {
     "name": "slashblade:slashblade_wood",
     "properties": {
-      "attack_base": 2,
-      "max_damage": 60
+      "attack_base": 4,
+      "max_damage": 60,
+      "sword_type": [
+        "destructible"
+      ]
     },
     "render": {
       "texture": "slashblade:model/wood.png"
@@ -12,8 +15,11 @@
   "slashblade_bamboo": {
     "name": "slashblade:slashblade_bamboo",
     "properties": {
-      "attack_base": 3,
-      "max_damage": 70
+      "attack_base": 5,
+      "max_damage": 50,
+      "sword_type": [
+        "destructible"
+      ]
     },
     "render": {
       "texture": "slashblade:model/bamboo.png"
@@ -22,7 +28,7 @@
   "slashblade_silverbamboo": {
     "name": "slashblade:slashblade_silverbamboo",
     "properties": {
-      "attack_base": 3,
+      "attack_base": 6,
       "max_damage": 40
     },
     "render": {
@@ -32,7 +38,7 @@
   "slashblade_white": {
     "name": "slashblade:slashblade_white",
     "properties": {
-      "attack_base": 4,
+      "attack_base": 6,
       "max_damage": 70
     },
     "render": {

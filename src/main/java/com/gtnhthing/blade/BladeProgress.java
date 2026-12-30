@@ -65,28 +65,26 @@ final class BladeProgress {
         kills++;
     }
 
+    /**
+     * Resharped 1.21.1 self-repair: every tick while the blade is not held, a bewitched blade spends
+     * 1 experience point and 0.05 exhaustion (food must be non-empty) to restore 1 durability.
+     */
     static void repairStored(EntityPlayer p, ItemStack blade) {
-        if (p.experienceLevel <= 0 || p.capabilities.isCreativeMode
-            || blade.getItemDamage() <= 0
+        if (p.capabilities.isCreativeMode || blade.getItemDamage() <= 0
             || !BladeSkills.bewitched(blade)
             || ((BladeItem) blade.getItem()).broken
-            || blade.getTagCompound()
-                .getBoolean("isNoScabbard"))
-            return;
-        boolean broken = BladeItem.damaged(blade);
-        if (broken) p.addExperienceLevel(-1);
-        else {
-            for (int i = 0; i < 10 && p.experienceLevel > 0; i++) {
-                p.addExperience(-1);
-                if (p.experience < 0) {
-                    p.addExperienceLevel(-1);
-                    p.experience = 1 - .9f / p.xpBarCap();
-                }
-            }
+            || p.getFoodStats()
+                .getFoodLevel() <= 0
+            || p.experienceLevel < 1) return;
+        p.addExperience(-1);
+        if (p.experience < 0) {
+            if (p.experienceLevel > 0) {
+                p.addExperienceLevel(-1);
+                p.experience = 1f - .9f / p.xpBarCap();
+            } else p.experience = 0;
         }
-        blade.setItemDamage(Math.max(0, blade.getItemDamage() - (broken ? Math.max(1, blade.getMaxDamage() / 10) : 1)));
-        credit(blade, broken ? 20 : 10);
-        p.addExhaustion(.025f);
+        p.addExhaustion(.05f);
+        blade.setItemDamage(Math.max(0, blade.getItemDamage() - 1));
     }
 
     private void clear() {

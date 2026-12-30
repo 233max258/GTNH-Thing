@@ -54,6 +54,7 @@ dependencies {
     // 让 runClient 的 GUI 渲染路径与真实实例一致（Tessellator / 着色器批处理）。
     // 编译期不需要它：我们没有直接引用其类。
     devOnlyNonPublishable("com.github.GTNewHorizons:Angelica:2.2.43:dev") { transitive = false }
+    devOnlyNonPublishable("com.github.GTNewHorizons:Backhand:1.9.2:dev") { transitive = false }
 
     // NEI: 配方查看/编码（GTNH 必备）
     compileOnlyApi("com.github.GTNewHorizons:NotEnoughItems:2.8.171-GTNH:dev")

@@ -19,7 +19,7 @@ final class BladeRules {
 
         int tick;
         float angle, damage;
-        boolean critical, mute, random;
+        boolean critical, mute, random, left;
         String knock;
     }
 
@@ -59,6 +59,7 @@ final class BladeRules {
             Map<String, Move> table = new Gson().fromJson(
                 new InputStreamReader(in, StandardCharsets.UTF_8),
                 new TypeToken<Map<String, Move>>() {}.getType());
+            DualBlades.register(table);
             for (Map.Entry<String, Move> e : table.entrySet()) {
                 Move m = e.getValue();
                 if (!table.containsKey(m.next) || !table.containsKey(m.powered)
@@ -138,6 +139,17 @@ final class BladeRules {
         return dimension(name) || name.equals("drive_horizontal") || WITHER_SWING.equals(name);
     }
 
+    /** r87 plays its swing sound on every non-sheathing combo state. */
+    static boolean swings(String name) {
+        if (name.equals("none") || name.equals("standby")) return false;
+        return !(name.endsWith("_end") || name.endsWith("_end2")
+            || name.endsWith("_end3")
+            || name.endsWith("_sheath")
+            || name.endsWith("_sheath_air")
+            || name.endsWith("_quick")
+            || name.endsWith("_loop"));
+    }
+
     static float iaiProgress(float age) {
         return Math.max(0, 1 - Math.abs(age / SHEATHED - .5f) * 2);
     }
@@ -190,7 +202,8 @@ final class BladeRules {
             case "SA_HighEnergyParticleFlow_alpha":
                 result = WITHER_SWING;
                 break;
-            case "overslash":
+            case BladeSkills.SCATTER:
+            case BladeSkills.FOCUS:
                 result = "drive_horizontal";
                 break;
             case "drive_horizontal":

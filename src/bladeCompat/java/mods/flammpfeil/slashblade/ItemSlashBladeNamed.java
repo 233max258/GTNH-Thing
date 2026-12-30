@@ -59,13 +59,19 @@ public class ItemSlashBladeNamed extends ItemSlashBlade {
     @cpw.mods.fml.relauncher.SideOnly(cpw.mods.fml.relauncher.Side.CLIENT)
     public void addInformation(ItemStack s, net.minecraft.entity.player.EntityPlayer p, List lines, boolean advanced) {
         super.addInformation(s, p, lines, advanced);
-        if (!s.hasTagCompound() || !s.isItemEnchanted() || s.getItemDamage() >= s.getMaxDamage()) return;
+        if (p == null || !s.hasTagCompound() || !s.isItemEnchanted() || s.getItemDamage() >= s.getMaxDamage()) return;
         net.minecraft.nbt.NBTTagCompound effects = s.getTagCompound()
             .getCompoundTag("SB.SEffect");
         for (Object k : effects.func_150296_c()) {
-            int level = effects.getInteger(k.toString());
+            int level = mods.flammpfeil.slashblade.specialeffect.SpecialEffects
+                .level(k.toString(), effects.getInteger(k.toString()));
+            String key = "gtnhthing.tr.se." + k;
+            if (!net.minecraft.util.StatCollector.canTranslate(key)) key = "slashblade.seffect.name." + k;
+            String effectName = net.minecraft.util.StatCollector.canTranslate(key)
+                ? net.minecraft.util.StatCollector.translateToLocal(key)
+                : k.toString();
             lines.add(
-                net.minecraft.util.StatCollector.translateToLocal("gtnhthing.blade.tip.se") + k
+                net.minecraft.util.StatCollector.translateToLocal("gtnhthing.blade.tip.se") + effectName
                     + " "
                     + (p.experienceLevel >= level ? "§c" : "§8")
                     + level);

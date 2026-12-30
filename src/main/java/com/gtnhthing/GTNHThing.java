@@ -80,6 +80,7 @@ public class GTNHThing {
     public void postInit(FMLPostInitializationEvent event) {
         com.gtnhthing.vajra.VajraMod.postInit();
         com.gtnhthing.blade.BambooBlades.recipes();
+        com.gtnhthing.blade.BladeRecipes.recipes();
         proxy.postInit();
     }
 }

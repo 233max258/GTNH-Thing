@@ -23,9 +23,17 @@ public class SpecialEffects {
         return effect;
     }
 
+    public static boolean modern(String key) {
+        return "HS_bloodRev".equals(key) || "CraftRevSE".equals(key);
+    }
+
+    public static int level(String key, int old) {
+        return modern(key) ? 35 : old;
+    }
+
     public static void init() {
         for (ISpecialEffect effect : effects) {
-            effect.register();
+            if (!modern(effect.getEffectKey())) effect.register();
         }
     }
 
@@ -35,7 +43,7 @@ public class SpecialEffects {
 
     public static ItemStack addEffect(ItemStack blade, String key, int requiredLevel) {
         NBTTagCompound etag = ItemSlashBlade.getSpecialEffect(blade);
-        etag.setInteger(key, requiredLevel);
+        etag.setInteger(key, level(key, requiredLevel));
         return blade;
     }
 

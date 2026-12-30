@@ -3,7 +3,9 @@ plugins {
 }
 
 // Working copy is not a git clone, so git-based versioning is disabled (see gradle.properties).
-extra["modVersion"] = "0.1.118"
+extra["modVersion"] = "0.1.119"
+
+apply(from = "gradle/embedded-blades.gradle")
 
 tasks.withType<JavaCompile>().configureEach {
     options.annotationProcessorPath = configurations.annotationProcessor.get()

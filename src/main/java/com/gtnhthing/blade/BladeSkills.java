@@ -70,6 +70,20 @@ final class BladeSkills {
         return assignedArt(stack);
     }
 
+    static final String SCATTER = "overslash", FOCUS = "overslash_focus";
+    private static final String FOCUSED = "GTNHFocusedOverSlash";
+
+    static boolean toggleArt(ItemStack stack) {
+        String current = art(stack);
+        if (!stack.hasTagCompound()) return false;
+        if (SCATTER.equals(current)) stack.getTagCompound()
+            .setBoolean(FOCUSED, true);
+        else if (FOCUS.equals(current)) stack.getTagCompound()
+            .removeTag(FOCUSED);
+        else return false;
+        return true;
+    }
+
     static String assignedArt(ItemStack stack) {
         String named = BladeSupplies.value(stack, BladeSupplies.SA);
         if (!named.isEmpty() && java.util.Arrays.asList(BladeSupplies.ARTS)
@@ -80,7 +94,11 @@ final class BladeSkills {
             int i = stack.getTagCompound()
                 .getInteger("SpecialAttackType");
             if (i >= 0 && i < LEGACY.length) return LEGACY[i];
-            if (blade instanceof BladeItem.Addon addon) return addon.addonArt(stack);
+            if (blade instanceof BladeItem.Addon addon) {
+                String base = addon.addonArt(stack);
+                return SCATTER.equals(base) && stack.getTagCompound()
+                    .getBoolean(FOCUSED) ? FOCUS : base;
+            }
         }
         switch (blade.id) {
             case "koseki":

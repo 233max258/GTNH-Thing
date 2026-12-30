@@ -31,13 +31,43 @@ import cpw.mods.fml.relauncher.SideOnly;
 public class BladeItem extends ItemSword {
 
     static final Map<String, BladeItem> ALL = new LinkedHashMap<>();
-    static final CreativeTabs TAB = new CreativeTabs("gtnhthing.blades") {
+    static final CreativeTabs TAB = createTab();
 
-        @Override
-        public Item getTabIconItem() {
-            return ALL.get("yamato");
+    /**
+     * The optional compatibility bridge supplies one shared {@code SlashBladeTab} singleton so add-on
+     * blades never open a second creative tab. Without the bridge a local tab is created.
+     */
+    private static CreativeTabs createTab() {
+        try {
+            Class<?> shared = Class.forName("mods.flammpfeil.slashblade.SlashBladeTab");
+            return (CreativeTabs) shared.getMethod("get")
+                .invoke(null);
+        } catch (ReflectiveOperationException | LinkageError absent) {
+            return new CreativeTabs("gtnhthing.blades") {
+
+                @Override
+                public Item getTabIconItem() {
+                    return tabIcon();
+                }
+
+                @Override
+                public void displayAllReleventItems(List out) {
+                    addBladeItems(out, this);
+                }
+            };
         }
-    };
+    }
+
+    public static Item tabIcon() {
+        return ALL.get("yamato");
+    }
+
+    public static void addBladeItems(List out, CreativeTabs tab) {
+        for (Object entry : Item.itemRegistry) {
+            if (entry instanceof Item item && (item instanceof BladeItem || item.getCreativeTab() == tab))
+                item.getSubItems(item, tab, out);
+        }
+    }
 
     public static ItemStack named(String key) {
         return ALL.get(key)
@@ -77,7 +107,7 @@ public class BladeItem extends ItemSword {
 
     final Spec spec;
     final String id, model, texture, art;
-    final boolean broken, sealed, bewitched, wither, burstDrive;
+    final boolean broken, sealed, bewitched, wither, burstDrive, destructible;
     final int soulSpeed;
 
     static void register() {
@@ -126,6 +156,10 @@ public class BladeItem extends ItemSword {
 
         boolean startup(ItemStack stack);
 
+        default boolean powerEffect(ItemStack stack, EntityPlayer player, String key) {
+            return false;
+        }
+
         void updateBlade(net.minecraft.entity.player.EntityPlayerMP player, ItemStack stack, String move, int age,
             float amplifier);
     }
@@ -140,6 +174,7 @@ public class BladeItem extends ItemSword {
         broken = contains(s.properties.sword_type, "broken");
         sealed = contains(s.properties.sword_type, "sealed");
         bewitched = contains(s.properties.sword_type, "bewitched");
+        destructible = contains(s.properties.sword_type, "destructible");
         burstDrive = contains(s.properties.special_effects, "slashblade_addon:burst_drive");
         wither = contains(s.properties.special_effects, "slashblade:wither_edge");
         int level = 0;
@@ -155,7 +190,8 @@ public class BladeItem extends ItemSword {
     @Override
     @SideOnly(Side.CLIENT)
     public void registerIcons(net.minecraft.client.renderer.texture.IIconRegister r) {
-        itemIcon = r.registerIcon("gtnhthing:blade/" + id);
+        // ABI placeholder ("legacy") items have no texture of their own; reuse the base blade icon.
+        itemIcon = r.registerIcon(id.equals("legacy") ? "gtnhthing:blade/slashblade" : "gtnhthing:blade/" + id);
     }
 
     @Override
@@ -199,6 +235,11 @@ public class BladeItem extends ItemSword {
         if (!s.hasTagCompound()) s.setTagCompound(new NBTTagCompound());
         s.getTagCompound()
             .setInteger(key, Math.max(0, value));
+    }
+
+    /** Wooden/bamboo blades shatter and vanish like vanilla tools instead of staying as broken blades. */
+    static boolean destructible(ItemStack s) {
+        return isBlade(s) && ((BladeItem) s.getItem()).destructible;
     }
 
     static boolean damaged(ItemStack s) {
@@ -274,10 +315,8 @@ public class BladeItem extends ItemSword {
         super.onUpdate(stack, world, holder, slot, selected);
         if (world.isRemote || !(holder instanceof EntityPlayer player)) return;
         if (bewitched && !stack.hasDisplayName()) restoreDefaultName(stack);
-        if (!selected && slot >= 0
-            && slot < 9
-            && player.inventory.mainInventory[slot] == stack
-            && world.getTotalWorldTime() % 20 == 0) BladeProgress.repairStored(player, stack);
+        // Resharped 1.21.1: self-repair ticks every tick while the blade sits in any unselected slot.
+        if (!selected) BladeProgress.repairStored(player, stack);
     }
 
     private static void restoreDefaultName(ItemStack s) {
@@ -321,6 +360,16 @@ public class BladeItem extends ItemSword {
         return true;
     }
 
+    static void requirementLines(ItemStack s, List<String> lines) {
+        int state = s.getTagCompound()
+            .getInteger("GTNHRecipeState");
+        int kills = stat(s, "KillCount"), souls = stat(s, "ProudSoul"), refine = stat(s, "RepairCount");
+        lines.add("§6" + StatCollector.translateToLocal("gtnhthing.blade.requirements." + state));
+        if (kills > 0) lines.add(label("kills") + "≥ " + kills);
+        if (souls > 0) lines.add(label("souls") + "≥ " + souls);
+        if (refine > 0) lines.add(label("refine") + "≥ " + refine);
+    }
+
     private static String label(String key) {
         return StatCollector.translateToLocal("gtnhthing.blade.tip." + key);
     }
@@ -328,8 +377,17 @@ public class BladeItem extends ItemSword {
     @Override
     @SideOnly(Side.CLIENT)
     public void addInformation(ItemStack s, EntityPlayer p, List lines, boolean advanced) {
-        if (p == null) return;
+        if (s.hasTagCompound() && !s.getTagCompound()
+            .hasKey("GTNHRecipeState")
+            && this instanceof Addon
+            && cpw.mods.fml.common.Loader.isModLoaded("NotEnoughItems")) s = BladeRecipeTooltip.resolve(s);
         int kills = stat(s, "KillCount"), souls = stat(s, "ProudSoul"), refine = stat(s, "RepairCount");
+        if (s.hasTagCompound() && s.getTagCompound()
+            .hasKey("GTNHRecipeState")) {
+            requirementLines(s, lines);
+            return;
+        }
+        if (p == null) return;
         boolean magic = BladeSkills.enchanted(s);
         boolean demon = BladeSkills.bewitched(s);
         boolean owner = s.hasTagCompound() && s.getTagCompound()

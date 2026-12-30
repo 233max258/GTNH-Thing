@@ -8,6 +8,7 @@ import net.minecraft.inventory.InventoryCrafting;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.world.World;
+import net.minecraftforge.oredict.OreDictionary;
 import net.minecraftforge.oredict.ShapedOreRecipe;
 
 public class RecipeAwakeBlade extends ShapedOreRecipe {
@@ -36,6 +37,31 @@ public class RecipeAwakeBlade extends ShapedOreRecipe {
         return args;
     }
 
+    /**
+     * NEI expands wildcard-damage ingredients from its item list and drops their NBT, which hides
+     * kill/soul thresholds. Show a damage-0 copy for tagged wildcard ingredients instead; actual
+     * crafting still uses the original getInput() array through ShapedOreRecipe.checkMatch.
+     */
+    @Override
+    public Object[] getInput() {
+        Object[] input = super.getInput();
+        Object[] out = input.clone();
+        for (int i = 0; i < out.length; i++) {
+            if (!(out[i] instanceof ItemStack)) continue;
+            ItemStack s = (ItemStack) out[i];
+            if (!(s.getItem() instanceof com.gtnhthing.blade.BladeItem)) continue;
+            ItemStack req = requiredStateBlade != null && s.getItem() == requiredStateBlade.getItem()
+                && s.getUnlocalizedName()
+                    .equals(requiredStateBlade.getUnlocalizedName()) ? requiredStateBlade : s;
+            ItemStack display = req.copy();
+            display.setItemDamage(0);
+            ItemSlashBlade.getItemTagCompound(display)
+                .setInteger("GTNHRecipeState", s.getItemDamage() == OreDictionary.WILDCARD_VALUE ? 0 : 3);
+            out[i] = display;
+        }
+        return out;
+    }
+
     int tagValueCompare(TagPropertyAccessor access, NBTTagCompound reqTag, NBTTagCompound srcTag) {
         return access.get(reqTag)
             .compareTo(access.get(srcTag));
@@ -47,41 +73,48 @@ public class RecipeAwakeBlade extends ShapedOreRecipe {
         boolean result = super.matches(inv, world);
 
         if (result && requiredStateBlade != null) {
+            boolean matched = false;
             for (int idx = 0; idx < inv.getSizeInventory(); idx++) {
                 ItemStack curIs = inv.getStackInSlot(idx);
                 if (curIs != null && curIs.getItem() instanceof com.gtnhthing.blade.BladeItem) {
-                    curIs = curIs.copy();
-
-                    Map<Integer, Integer> oldItemEnchants = EnchantmentHelper.getEnchantments(requiredStateBlade);
-                    for (Map.Entry<Integer, Integer> enchant : oldItemEnchants.entrySet()) {
-                        int level = EnchantmentHelper.getEnchantmentLevel(enchant.getKey(), curIs);
-                        if (level < enchant.getValue()) {
-                            return false;
-                        }
+                    if (matchesState(curIs, requiredStateBlade)) {
+                        matched = true;
+                        break;
                     }
-
-                    NBTTagCompound reqTag = ItemSlashBlade.getItemTagCompound(requiredStateBlade);
-                    NBTTagCompound srcTag = ItemSlashBlade.getItemTagCompound(curIs);
-
-                    if (!curIs.getUnlocalizedName()
-                        .equals(requiredStateBlade.getUnlocalizedName())) return false;
-
-                    srcTag.setInteger(
-                        "killCount",
-                        Math.max(srcTag.getInteger("killCount"), srcTag.getInteger("KillCount")));
-                    srcTag.setInteger(
-                        "RepairCounter",
-                        Math.max(srcTag.getInteger("RepairCount"), srcTag.getInteger("RepairCounter")));
-                    if (0 < tagValueCompare(ItemSlashBlade.ProudSoul, reqTag, srcTag)) return false;
-                    if (0 < tagValueCompare(ItemSlashBlade.KillCount, reqTag, srcTag)) return false;
-                    if (0 < tagValueCompare(ItemSlashBlade.RepairCount, reqTag, srcTag)) return false;
-
-                    break;
                 }
             }
+            if (!matched) return false;
         }
 
         return result;
+    }
+
+    /** True when {@code curIs} is the required blade with at least the required enchant/kill/soul/repair state. */
+    static boolean matchesState(ItemStack curIs, ItemStack requiredStateBlade) {
+        curIs = curIs.copy();
+        Map<Integer, Integer> oldItemEnchants = EnchantmentHelper.getEnchantments(requiredStateBlade);
+        for (Map.Entry<Integer, Integer> enchant : oldItemEnchants.entrySet()) {
+            int level = EnchantmentHelper.getEnchantmentLevel(enchant.getKey(), curIs);
+            if (level < enchant.getValue()) return false;
+        }
+
+        NBTTagCompound reqTag = ItemSlashBlade.getItemTagCompound(requiredStateBlade);
+        NBTTagCompound srcTag = ItemSlashBlade.getItemTagCompound(curIs);
+
+        if (!curIs.getUnlocalizedName()
+            .equals(requiredStateBlade.getUnlocalizedName())) return false;
+
+        srcTag.setInteger("killCount", Math.max(srcTag.getInteger("killCount"), srcTag.getInteger("KillCount")));
+        srcTag.setInteger(
+            "RepairCounter",
+            Math.max(srcTag.getInteger("RepairCount"), srcTag.getInteger("RepairCounter")));
+        if (0 < ItemSlashBlade.ProudSoul.get(reqTag)
+            .compareTo(ItemSlashBlade.ProudSoul.get(srcTag))) return false;
+        if (0 < ItemSlashBlade.KillCount.get(reqTag)
+            .compareTo(ItemSlashBlade.KillCount.get(srcTag))) return false;
+        if (0 < ItemSlashBlade.RepairCount.get(reqTag)
+            .compareTo(ItemSlashBlade.RepairCount.get(srcTag))) return false;
+        return true;
     }
 
     @Override

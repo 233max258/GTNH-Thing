@@ -54,6 +54,7 @@ public final class BladeCombat {
             .registerModEntity(DroppedBlade.class, "DroppedBlade", 1, com.gtnhthing.GTNHThing.instance, 64, 2, false);
         BladePackets.register();
         if (DEV) BladeChecks.run();
+        MinecraftForge.EVENT_BUS.register(new BladeDrops());
         BladeCombat listener = new BladeCombat();
         MinecraftForge.EVENT_BUS.register(listener);
         FMLCommonHandler.instance()
@@ -261,13 +262,47 @@ public final class BladeCombat {
     public static void addonDrive(EntityPlayerMP p, Vec3 origin, Vec3 direction, float speed, float roll, float damage,
         int life, boolean multi) {
         BladeCombat b = ACTIVE.get(p.getUniqueID());
-        if (b != null && b.valid(p) && b.held == p.getHeldItem() && b.blade instanceof BladeItem.Addon)
-            b.drives.add(new BladeDrives.Drive(origin, direction, speed, roll, damage, life, multi));
+        if (b == null || !b.valid(p) || b.held != p.getHeldItem() || !(b.blade instanceof BladeItem.Addon)) return;
+        if (b.focusedCast) {
+            if (b.focusedFired) return;
+            b.focusedFired = true;
+            b.drives.focused(eye(p), p.rotationYaw, p.rotationPitch, p.getRNG(), speed, damage, life, multi);
+        } else b.drives.add(new BladeDrives.Drive(origin, direction, speed, roll, damage, life, multi));
     }
 
     private final BladeDrives drives = new BladeDrives();
     private boolean acknowledge, suppressSingle;
     private int sequence;
+
+    private boolean focusedCast, focusedFired;
+    private long lastSwitch = -10;
+
+    public static void verifyOverSlash(ItemStack sample) {
+        sample.addEnchantment(net.minecraft.enchantment.Enchantment.sharpness, 1);
+        ItemStack other = sample.copy();
+        if (!BladeSkills.SCATTER.equals(BladeSkills.art(sample)) || !BladeSkills.toggleArt(sample)
+            || !BladeSkills.FOCUS.equals(BladeSkills.art(sample.copy()))
+            || !BladeSkills.SCATTER.equals(BladeSkills.art(other))
+            || !"drive_horizontal".equals(BladeRules.charge("none", 0, 15, true, BladeSkills.art(sample), 0))
+            || !BladeSkills.toggleArt(sample)
+            || !BladeSkills.SCATTER.equals(BladeSkills.art(sample)))
+            throw new IllegalStateException("OverSlash selection");
+        cpw.mods.fml.common.FMLLog.info("[Blade] OverSlash per-stack switch and charge PASS");
+    }
+
+    static void switchArt(EntityPlayerMP p, int slot) {
+        if (slot != p.inventory.currentItem || !p.isEntityAlive() || p.openContainer != p.inventoryContainer) return;
+        ItemStack stack = p.getHeldItem();
+        if (!BladeItem.isBlade(stack) || !(stack.getItem() instanceof BladeItem.Addon)) return;
+        BladeCombat b = ACTIVE.get(p.getUniqueID());
+        if (b == null || !b.valid(p)) b = equip(p);
+        if (b.press >= 0 || !b.legacy.isEmpty() || b.tick - b.lastSwitch < 4 || !BladeSkills.toggleArt(stack)) return;
+        b.lastSwitch = b.tick;
+        p.inventory.markDirty();
+        p.addChatMessage(
+            new net.minecraft.util.ChatComponentTranslation(
+                "gtnhthing.slash_art.slashblade." + BladeSkills.art(stack)));
+    }
 
     static void accept(EntityPlayerMP p, int slot, int keys, int sequence) {
         if (slot != p.inventory.currentItem || !p.isEntityAlive() || !BladeItem.isBlade(p.getHeldItem())) return;
@@ -285,7 +320,14 @@ public final class BladeCombat {
             return;
         }
         if (charge < 0) queuedClick = 0;
-        String next = charge < 0 ? BladeRules.next(move, age, input, p.onGround, powered(p))
+        if (charge < 0 && partner != null
+            && p.onGround
+            && DualBlades.basic(input)
+            && age < BladeRules.MOVES.get(move).gate) {
+            queuedClick = input;
+            return;
+        }
+        String next = charge < 0 ? DualBlades.next(p, move, age, input, powered(p))
             : BladeRules.charge(move, age, charge, p.onGround, art, blade.soulSpeed);
         if (!next.equals(move) || charge >= 9 && next.equals(move) && !move.equals("none")) {
             lastClick = tick;
@@ -295,8 +337,17 @@ public final class BladeCombat {
     }
 
     private void releaseSkill(EntityPlayerMP p) {
-        if (blade instanceof BladeItem.Addon addon && legacy.equals(addon.addonArt(held))) {
-            addon.castAddon(p, held, legacy);
+        boolean focus = BladeSkills.FOCUS.equals(legacy);
+        String base = focus ? BladeSkills.SCATTER : legacy;
+        if (blade instanceof BladeItem.Addon addon && base.equals(addon.addonArt(held))) {
+            // Replace the original six callbacks with one volley only after the RF gate passes.
+            focusedCast = focus;
+            focusedFired = false;
+            try {
+                addon.castAddon(p, held, base);
+            } finally {
+                focusedCast = false;
+            }
             souls = BladeItem.stat(held, "ProudSoul");
             return;
         }
@@ -392,17 +443,46 @@ public final class BladeCombat {
         if (p.capabilities.isCreativeMode || BladeItem.damaged(held)) return;
         BladeEnchantments.wear(held, n, p.getRNG());
         if (BladeItem.damaged(held)) {
+            boolean shatter = BladeItem.destructible(held);
+            int kills = BladeItem.stat(held, "KillCount");
+            String id = blade.id;
             BladeForge.broken(p, held);
             souls = BladeItem.stat(held, "ProudSoul");
+            if (shatter) {
+                held.stackSize = 0;
+                p.worldObj.playSoundAtEntity(p, "random.break", .8f, .8f);
+            } else if (id.equals("slashblade_silverbamboo") && kills > 100
+                && BambooBlades.sheath != null
+                && !held.getTagCompound()
+                    .getBoolean("SheathReleased")) {
+                        held.getTagCompound()
+                            .setBoolean("SheathReleased", true);
+                        ItemStack scabbard = new ItemStack(BambooBlades.sheath);
+                        if (!p.inventory.addItemStackToInventory(scabbard)) p.worldObj.spawnEntityInWorld(
+                            new net.minecraft.entity.item.EntityItem(p.worldObj, p.posX, p.posY, p.posZ, scabbard));
+                    }
         }
     }
 
+    private ItemStack partner, lead;
+
     private void start(EntityPlayerMP p, String id) {
+        queuedClick = 0;
+        partner = DualBlades.stage(id) < 0 ? null : DualBlades.second(p);
+        if (DEV && partner != null) cpw.mods.fml.common.FMLLog
+            .info("[Blade] server dual %s: %s + %s", id, blade.id, ((BladeItem) partner.getItem()).id);
+        lead = partner == null ? null : held;
         legacy = "";
         // A transition cancels any skill that has not reached its release frame.
         move = id;
         age = 0;
         processed = -1;
+        if (BladeRules.swings(id)) p.worldObj.playSoundAtEntity(
+            p,
+            "gtnhthing:blade.swing",
+            1f,
+            .75f + p.getRNG()
+                .nextFloat() * .05f);
         if (id.equals("upperslash_jump") || id.equals("rising_star")) {
             p.motionY = .6;
             p.velocityChanged = true;
@@ -501,6 +581,14 @@ public final class BladeCombat {
     }
 
     private void burst(EntityPlayerMP p, float roll, float yaw, float scale) {
+        if (blade instanceof BladeItem.Addon addon && addon.powerEffect(held, p, "CraftRevSE")) {
+            int level = net.minecraft.enchantment.EnchantmentHelper
+                .getEnchantmentLevel(net.minecraft.enchantment.Enchantment.power.effectId, held);
+            volley.fireArrow(
+                p,
+                blade.baseAttack(held)
+                    * (1 + .5f * (level + BladeItem.stat(held, "RepairCount") + BladeRules.rank(points))));
+        }
         if (!BladeSkills.burst(held, p.experienceLevel)) return;
         drives.burst(eye(p), p.getLookVec(), roll, yaw, scale);
     }
@@ -508,9 +596,19 @@ public final class BladeCombat {
     private void advance(EntityPlayerMP p) {
         if (blade instanceof BladeItem.Addon addon && addon.startup(held) && !BladeItem.damaged(held))
             start(p, p.onGround ? "combo_a3" : "aerial_rave_a1");
+        if (partner != null && (lead != p.getHeldItem() || partner != DualBlades.second(p)
+            || p.openContainer != p.inventoryContainer)) {
+            queuedClick = 0;
+            start(p, "none");
+        }
         progress.observe(held, p.posX, p.posY, p.posZ);
+        leftProgress.observe(partner, p.posX, p.posY, p.posZ);
         if (p.openContainer != p.inventoryContainer || tick - lastInput > 25) queuedClick = 0;
         if (queuedClick != 0 && lastClick != tick) attempt(p, queuedClick, -1);
+        else if (partner != null && p.onGround
+            && tick - lastInput <= 15
+            && lastClick != tick
+            && DualBlades.repeat(move, age, keys)) attempt(p, keys, -1);
         drives.tick(p, this);
         if (tick - lastInput > 25 || p.openContainer != p.inventoryContainer) {
             keys = 0;
@@ -617,6 +715,10 @@ public final class BladeCombat {
         state = BladeRules.MOVES.get(move);
         if (legacy.isEmpty()) for (BladeRules.Hit h : state.hits) {
             if (h.tick <= processed || h.tick > age) continue;
+            if (h.left) {
+                DualBlades.withLeft(p, partner, () -> leftCut(p, h));
+                continue;
+            }
             float roll = h.angle + (h.random ? 180 * p.getRNG()
                 .nextFloat() : 0);
             float lift = h.random ? 2 * p.getRNG()
@@ -642,6 +744,7 @@ public final class BladeCombat {
                 start(p, state.timeout);
                 if (move.startsWith("sakura_end_right")) legacy = previous;
             }
+            if (move.equals("none") && DualBlades.second(p) != null) leftProgress.sheathe(p, DualBlades.second(p));
             if (move.equals("none") && progress.sheathe(p, held)) {
                 // r87 KillNoutou is half a rank. Resharped uses 300 points per normal rank.
                 points = (int) BladeRules.change(points, 150);
@@ -652,19 +755,43 @@ public final class BladeCombat {
         tick++;
     }
 
+    private final BladeProgress leftProgress = new BladeProgress();
+
+    private void leftCut(EntityPlayerMP p, BladeRules.Hit h) {
+        if (partner == null || p.getHeldItem() != partner) return;
+        ItemStack main = held;
+        BladeItem primary = blade;
+        int saved = souls;
+        try {
+            held = partner;
+            blade = (BladeItem) held.getItem();
+            souls = BladeItem.stat(held, "ProudSoul");
+            p.worldObj.playSoundAtEntity(p, "gtnhthing:blade.swing", .8f, 1.05f);
+            BladePackets.slash(p, BladeRules.rank(points), h.angle, move.equals("dual_3") ? 180 : 0, .1f, 1, 8);
+            burst(p, h.angle, 0, h.damage);
+            area(p, p, 4, h.damage, h.knock);
+        } finally {
+            held = main;
+            blade = primary;
+            souls = saved;
+        }
+    }
+
     private boolean area(EntityPlayerMP p, EntityLivingBase center, double reach, float scale, String knock) {
         boolean hit = false;
         for (Object o : p.worldObj
             .getEntitiesWithinAABB(EntityLivingBase.class, center.boundingBox.expand(reach, reach, reach))) {
             EntityLivingBase e = (EntityLivingBase) o;
             if (!allowed(p, e) || center.getDistanceSqToEntity(e) > reach * reach) continue;
-            if (center == p) {
+            if (partner != null && (held.stackSize <= 0 || BladeItem.damaged(held) || p.getHeldItem() != held)) break;
+            if (center == p && !move.equals("dual_3")) {
                 Vec3 delta = eye(p).subtract(eye(e));
                 if (p.getLookVec()
                     .dotProduct(delta) < -.2) continue;
             }
             float attack = (float) p.getEntityAttribute(SharedMonsterAttributes.attackDamage)
                 .getAttributeValue();
+            if (held == partner) attack = 1 + blade.baseAttack(held);
             float bonus = BladeSkills.amplifier(held, BladeRules.rank(points), p.experienceLevel);
             boolean sheath = move.equals("combo_a1") || move.equals("combo_a2");
             if (sheath && bonus > 0) bonus = BladeSkills.fierce(held) ? bonus * .5f : 0;
@@ -759,11 +886,19 @@ public final class BladeCombat {
             if (melee && blade instanceof BladeItem.Addon && e.isEntityAlive()) blade.hitEntity(held, e, p);
             if (melee) BladeEnchantments.onHit(p, held, e);
             points = BladeRules.hitPoints(points);
+            if (melee && blade instanceof BladeItem.Addon addon && addon.powerEffect(held, p, "HS_bloodRev")) {
+                p.addPotionEffect(
+                    new net.minecraft.potion.PotionEffect(net.minecraft.potion.Potion.damageBoost.id, 150, 3));
+                p.addPotionEffect(
+                    new net.minecraft.potion.PotionEffect(net.minecraft.potion.Potion.field_76444_x.id, 100, 3));
+                float strength = 5f * BladeRules.rank(points);
+                if (strength > 0) p.worldObj.newExplosion(p, e.posX, e.posY, e.posZ, strength, false, false);
+            }
             acknowledge = true;
             if (melee && !move.equals("combo_a1") && !move.equals("combo_a2") && e.isEntityAlive())
                 BladeSkills.strike(p, held, e);
             if (!e.isEntityAlive() && e.deathTime == 0) {
-                progress.killed(p, held, e, BladeRules.rank(points));
+                (held == partner ? leftProgress : progress).killed(p, held, e, BladeRules.rank(points));
                 souls = BladeItem.stat(held, "ProudSoul");
             }
             if (melee) wear(p, 1);

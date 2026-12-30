@@ -55,6 +55,24 @@ public final class BladeRenderer implements IItemRenderer {
         if (name.isEmpty() || model.isEmpty() || texture.isEmpty()) return;
         String prefix = "flammpfeil.slashblade:model/";
         Skin skin = new Skin(prefix + model + ".obj", prefix + texture + ".png");
+        if (model.equals("named/mrblade/model_adv") && (name.equals("flammpfeil.slashblade.named.mrblade_final")
+            || name.equals("flammpfeil.slashblade.named.kineticenergyblade_final"))) {
+            String metsModel = "mets_blade:model/advanced.obj";
+            String metsTexture = "mets_blade:model/texture_"
+                + (name.endsWith(".mrblade_final") ? "technical" : "conservation")
+                + ".png";
+            // Optional user resource pack; the original model_adv is double-length and lacks a sheath.
+            try (java.io.InputStream mesh = MC.getResourceManager()
+                .getResource(location(metsModel))
+                .getInputStream();
+                java.io.InputStream image = MC.getResourceManager()
+                    .getResource(location(metsTexture))
+                    .getInputStream()) {
+                skin = new Skin(metsModel, metsTexture);
+            } catch (java.io.IOException missing) {
+                skin = new Skin(prefix + "named/mrblade/model.obj", prefix + texture + ".png");
+            }
+        }
         model(skin.model);
         ADDONS.put(name, skin);
         MinecraftForgeClient.registerItemRenderer(stack.getItem(), new BladeRenderer());
@@ -201,10 +219,15 @@ public final class BladeRenderer implements IItemRenderer {
 
     @Override
     public void renderItem(ItemRenderType type, ItemStack stack, Object... data) {
+        // Backhand's Specials.Post submits the same stack after our two full models.
+        if (type == ItemRenderType.EQUIPPED && data.length > 1
+            && data[1] instanceof EntityPlayer owner
+            && DualBlades.second(owner) == stack) return;
         Skin item = skin(stack);
         begin();
         try {
             if (type == ItemRenderType.EQUIPPED_FIRST_PERSON && MC.thePlayer != null) {
+                if (DualBlades.leftPass(MC.thePlayer)) return;
                 GL11.glLoadIdentity();
                 BladePackets.Snapshot action = BladeInput.motion(MC.thePlayer);
                 if (action != null && (LegacyBladeRender.rush(action.name) || BladeRules.legacySwing(action.name))) {
@@ -435,12 +458,66 @@ public final class BladeRenderer implements IItemRenderer {
         }
     }
 
+    private static void dualWeapon(Skin skin, BladePackets.Snapshot s, float age, boolean left) {
+        GL11.glPushMatrix();
+        try {
+            if (left) GL11.glScalef(-1, 1, 1);
+            GL11.glTranslatef(0, 1.5f, 0);
+            GL11.glScalef(.125f, .125f, .125f);
+            GL11.glRotatef(180, 0, 0, 1);
+            GL11.glPushMatrix();
+            try {
+                // Neither hand carries the scabbard during a dual strike.
+                socket(BladeMotion.MAIN, "hardpointB", 0);
+                part(skin, "sheath");
+            } finally {
+                GL11.glPopMatrix();
+            }
+            BladeMotion.Key k = BladeMotion.MAIN.dual("hardpointA", s, age, left);
+            GL11.glScalef(-1, 1, 1);
+            GL11.glTranslatef(k.x, k.y, k.z);
+            k.rotate();
+            GL11.glScalef(-.0625f, .0625f, .0625f);
+            part(skin, "blade");
+        } finally {
+            GL11.glPopMatrix();
+        }
+    }
+
     private static void weapon(EntityPlayer p, ItemStack stack, float dt) {
         Skin item = skin(stack);
         BladePackets.Snapshot s = BladeInput.motion(p);
         String name = s == null ? "none" : s.name;
         BladeRules.Move m = BladeRules.MOVES.get(name);
         float ticks = elapsed(s, dt);
+        ItemStack off = DualBlades.second(p);
+        if (off != null && DualBlades.stage(name) >= 0) {
+            root(BladeMotion.BODY.dual("body", s, ticks, false), true);
+            dualWeapon(item, s, ticks, false);
+            dualWeapon(skin(off), s, ticks, true);
+            return;
+        }
+        if (off != null) {
+            GL11.glPushMatrix();
+            try {
+                GL11.glScalef(-1, 1, 1);
+                GL11.glTranslatef(0, 1.5f, 0);
+                GL11.glScalef(.125f, .125f, .125f);
+                GL11.glRotatef(180, 0, 0, 1);
+                Skin second = skin(off);
+                GL11.glPushMatrix();
+                try {
+                    socket(BladeMotion.MAIN, "hardpointB", 0);
+                    part(second, "sheath");
+                } finally {
+                    GL11.glPopMatrix();
+                }
+                socket(BladeMotion.MAIN, "hardpointA", DualBlades.leftFrame(name, ticks));
+                part(second, "blade");
+            } finally {
+                GL11.glPopMatrix();
+            }
+        }
         if (BladeRules.legacySwing(name)) {
             LegacyBladeRender.swing(name, item, BladeItem.damaged(stack), ticks, p.ticksExisted + dt);
             return;
@@ -546,9 +623,11 @@ public final class BladeRenderer implements IItemRenderer {
         if (s == null || s.name.equals("none") || BladeRules.legacySwing(s.name)) return;
         BladeRules.Move m = BladeRules.MOVES.get(s.name);
         BladeMotion body = m.motion.equals("piercing") ? BladeMotion.THRUST : BladeMotion.BODY;
-        float f = BladeRules.visualFrame(s.name, elapsed(s, partial));
+        float age = elapsed(s, partial);
+        float f = BladeRules.visualFrame(s.name, age);
+        boolean dual = DualBlades.stage(s.name) >= 0 && DualBlades.second(p) != null;
         GL11.glPushMatrix();
-        root(body.sample("body", f), false);
+        root(dual ? body.dual("body", s, age, false) : body.sample("body", f), false);
         ModelRenderer[] parts = bones(b);
         float[] saved = new float[parts.length * 6];
         SAVED.put(b, saved);
@@ -561,11 +640,17 @@ public final class BladeRenderer implements IItemRenderer {
             saved[j + 3] = r.rotationPointX;
             saved[j + 4] = r.rotationPointY;
             saved[j + 5] = r.rotationPointZ;
-            BladeMotion.Key k = body.sample(TRACKS[i], f);
+            boolean left = i == 1 && dual;
+            BladeMotion.Key k = dual ? body.dual(left ? "right arm" : TRACKS[i], s, age, left)
+                : body.sample(TRACKS[i], f);
             r.rotateAngleX = (i >= 5 ? r.rotateAngleX : 0) - k.rx();
             r.rotateAngleY = (i >= 5 ? r.rotateAngleY : 0) + k.ry();
             r.rotateAngleZ = -k.rz();
-            r.rotationPointX += k.x * 2;
+            if (left) {
+                r.rotateAngleY = -r.rotateAngleY;
+                r.rotateAngleZ = -r.rotateAngleZ;
+            }
+            r.rotationPointX += k.x * (left ? -2 : 2);
             r.rotationPointY -= k.y * 2;
             r.rotationPointZ += k.z * 2;
         }

@@ -22,6 +22,35 @@ public final class BladePackets implements IMessage {
         NET.registerMessage(Input.class, BladePackets.class, 0, Side.SERVER);
         NET.registerMessage(Display.class, Snapshot.class, 1, Side.CLIENT);
         NET.registerMessage(ShowCut.class, Cut.class, 2, Side.CLIENT);
+        NET.registerMessage(SwitchArt.class, SwitchArt.class, 3, Side.SERVER);
+    }
+
+    static void switchArt(int slot) {
+        SwitchArt message = new SwitchArt();
+        message.slot = slot;
+        NET.sendToServer(message);
+    }
+
+    public static final class SwitchArt implements IMessage, IMessageHandler<SwitchArt, IMessage> {
+
+        private int slot;
+
+        @Override
+        public void toBytes(ByteBuf buf) {
+            buf.writeByte(slot);
+        }
+
+        @Override
+        public void fromBytes(ByteBuf buf) {
+            slot = buf.readUnsignedByte();
+        }
+
+        @Override
+        public IMessage onMessage(SwitchArt message, MessageContext context) {
+            EntityPlayerMP player = context.getServerHandler().playerEntity;
+            ServerThreadUtil.addScheduledTask(() -> BladeCombat.switchArt(player, message.slot));
+            return null;
+        }
     }
 
     public static final class Cut implements IMessage {
@@ -168,6 +197,21 @@ public final class BladePackets implements IMessage {
         double x, y, z;
         int age, points, souls, target, owner, slot, received, origin, sequence;
         float[] swords, drives = new float[0];
+        // Client-only outgoing dual pose; do not serialize or retain a snapshot chain.
+        String priorDual;
+        float priorAge;
+
+        void transitionFrom(Snapshot prev) {
+            if (prev == null || prev.slot != slot || DualBlades.stage(name) < 0) return;
+            if (name.equals(prev.name) && origin == prev.origin) {
+                priorDual = prev.priorDual;
+                priorAge = prev.priorAge;
+            } else if (DualBlades.stage(prev.name) >= 0 && origin >= prev.origin) {
+                priorDual = prev.name;
+                priorAge = origin - prev.origin;
+            }
+        }
+
         // Client-only previous positions. Never retain snapshot chains.
         float[] priorSwords;
         int[] priorIndices;

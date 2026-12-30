@@ -1,0 +1,41 @@
+// One development module and one production JAR; retain legacy FML identities for old saves.
+def blades = configurations.create('embeddedBladeInputs') {
+    canBeConsumed = false
+    transitive = false
+}
+['trblade', 'murasama'].each { name ->
+    def input = file("libs/blade/${name}.jar")
+    if (!input.isFile()) throw new GradleException("Missing local blade input: ${input}")
+    dependencies.add(blades.name, dependencies.rfg.deobf(files(input)))
+}
+
+def bridge = tasks.register('compileEmbeddedBladeBridge', JavaCompile) {
+    dependsOn tasks.named('compileJava')
+    source fileTree('src/bladeCompat/java') { include '**/*.java' }
+    classpath = sourceSets.main.compileClasspath + files(tasks.named('compileJava').flatMap { it.destinationDirectory })
+    destinationDirectory.set(layout.buildDirectory.dir('embedded-blades/bridge'))
+    options.encoding = 'UTF-8'
+    options.compilerArgs.add('-proc:none')
+    options.release.set(8)
+}
+def bundled = tasks.register('assembleEmbeddedBlades', Sync) {
+    dependsOn bridge, blades
+    into layout.buildDirectory.dir('embedded-blades/runtime')
+    from bridge
+    from 'src/bladeCompat/resources'
+    from({ blades.collect { zipTree(it) } }) {
+        include '**/*.class', 'assets/**', 'readme.txt'
+        exclude '**/work/**'
+    }
+    duplicatesStrategy = DuplicatesStrategy.FAIL
+}
+sourceSets.main.output.dir(bundled)
+tasks.named('classes') { dependsOn bundled }
+tasks.named('reobfJar') { referenceClasspath.from(bundled) }
+if (project.hasProperty('bladeCheck')) tasks.named('runClient') { systemProperty 'gtnhthing.checkBlade', 'true' }
+if (project.hasProperty('bladeTestAddon')) {
+    project.property('bladeTestAddon').split(';').each { path ->
+        def input = file(path)
+        if (!(input.name in ['trblade.jar','murasama.jar'])) dependencies.add('devOnlyNonPublishable', dependencies.rfg.deobf(files(input)))
+    }
+}

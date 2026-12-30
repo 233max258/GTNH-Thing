@@ -50,8 +50,7 @@ public final class BladeInput {
         BladePackets.Snapshot prev = motion(p);
         String current = prev == null ? "none" : prev.name, next = current;
         int age = prev == null ? 0 : Math.max(0, tick - prev.origin);
-        if ((down & 3) != 0)
-            next = BladeRules.next(current, age, (keys & ~3) | (down & 3), p.onGround, BladeSkills.powered(p));
+        if ((down & 3) != 0) next = DualBlades.next(p, current, age, (keys & ~3) | (down & 3), BladeSkills.powered(p));
         if (release) {
             BladeItem blade = (BladeItem) p.getHeldItem()
                 .getItem();
@@ -64,6 +63,7 @@ public final class BladeInput {
         predicted.name = next;
         predicted.slot = slot;
         predicted.origin = tick;
+        predicted.transitionFrom(prev);
         predictedSequence = sequence;
     }
 
@@ -80,7 +80,14 @@ public final class BladeInput {
     private static Object world;
     private final Minecraft mc = Minecraft.getMinecraft();
 
+    private static final KeyBinding SWITCH_SA = new KeyBinding(
+        "key.gtnhthing.blade.switch_sa",
+        Keyboard.KEY_H,
+        "key.categories.gtnhthing");
+    private boolean switchHeld;
+
     public static void register() {
+        cpw.mods.fml.client.registry.ClientRegistry.registerKeyBinding(SWITCH_SA);
         BladeRenderer.register();
         BladeInput listener = new BladeInput();
         FMLCommonHandler.instance()
@@ -132,6 +139,7 @@ public final class BladeInput {
         }
         // While projectiles exist the server sends exactly one snapshot per tick. Keep their
         // timeline continuous when two updates arrive in the same client tick or one arrives late.
+        m.transitionFrom(prev);
         m.projectileTick = m.received;
         if (prev != null && prev.slot == m.slot
             && m.received - prev.received <= 3
@@ -184,9 +192,32 @@ public final class BladeInput {
             : code > 0 && code < Keyboard.KEYBOARD_SIZE && Keyboard.isKeyDown(code);
     }
 
+    @SubscribeEvent(priority = cpw.mods.fml.common.eventhandler.EventPriority.LOWEST)
+    public void energyTooltip(net.minecraftforge.event.entity.player.ItemTooltipEvent event) {
+        if (!(event.itemStack.getItem() instanceof BladeItem.Addon)) return;
+        for (int i = 0; i < event.toolTip.size(); i++) {
+            String text = event.toolTip.get(i);
+            if (text.contains("Remaining EU") || text.contains("Store EU")) event.toolTip.set(
+                i,
+                text.replace(
+                    "Remaining EU",
+                    net.minecraft.util.StatCollector.translateToLocal("gtnhthing.tr.remaining"))
+                    .replace("Store EU", net.minecraft.util.StatCollector.translateToLocal("gtnhthing.tr.stored")));
+        }
+    }
+
+    private boolean checkedTooltip;
+
     @SubscribeEvent
     public void tick(TickEvent.ClientTickEvent e) {
         if (e.phase != TickEvent.Phase.END) return;
+        if (BladeCombat.DEV && !checkedTooltip && cpw.mods.fml.common.Loader.isModLoaded("NotEnoughItems")) {
+            checkedTooltip = true;
+            BladeRecipeTooltip.verify();
+        }
+        boolean switching = down(SWITCH_SA);
+        boolean tapped = switching && !switchHeld;
+        switchHeld = switching;
         if (world != mc.theWorld || mc.thePlayer == null) {
             resetWorld(mc);
             return;
@@ -207,6 +238,11 @@ public final class BladeInput {
         int keys = 0;
         GameSettings g = mc.gameSettings;
         if (mc.currentScreen == null && mc.inGameHasFocus) {
+            if (tapped && !down(g.keyBindUseItem)) {
+                String art = BladeSkills.art(mc.thePlayer.getHeldItem());
+                if (BladeSkills.SCATTER.equals(art) || BladeSkills.FOCUS.equals(art))
+                    BladePackets.switchArt(mc.thePlayer.inventory.currentItem);
+            }
             if (mc.objectMouseOver == null || !(mc.objectMouseOver.entityHit instanceof BladeRack)) {
                 if (down(g.keyBindAttack)) keys |= BladeRules.LEFT;
                 if (down(g.keyBindUseItem)) keys |= BladeRules.RIGHT;

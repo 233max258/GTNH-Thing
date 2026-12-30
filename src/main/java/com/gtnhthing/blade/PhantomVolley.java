@@ -72,7 +72,8 @@ final class PhantomVolley {
             data[i++] = (float) v.yCoord;
             data[i++] = (float) v.zCoord;
             data[i++] = s.roll;
-            data[i++] = s.wither ? witherColor(s.index) : -1;
+            data[i++] = s.craft ? ARROW_COLORS[s.ticks / 2 % ARROW_COLORS.length]
+                : s.wither ? witherColor(s.index) : -1;
             data[i++] = s.id;
             data[i++] = s.kind == BladeRules.Formation.SPIRAL && s.velocity == null
                 ? phase(s.index, s.fire ? s.released : s.ticks, s.fire)
@@ -107,6 +108,31 @@ final class PhantomVolley {
         s.focus = target != null ? target : JudgementField.find(p, null, true);
         s.aim(p, s.focus);
         add(s);
+    }
+
+    private static final int[] ARROW_COLORS = { 16711680, 16776960, 255, 65280, 65535, 41215, 9072383 };
+
+    void fireArrow(EntityPlayerMP p, float damage) {
+        boolean side = p.getEntityData()
+            .getBoolean("gtnhthing.fireArrowSide");
+        double angle = Math.toRadians(p.rotationYaw), offset = side ? -1 : 1;
+        Vec3 eye = BladeCombat.eye(p), look = p.getLookVec();
+        Vec3 at = eye.addVector(offset * Math.cos(angle), 0, offset * Math.sin(angle));
+        if (obstructed(p, at)) at = eye;
+        Vec3 end = eye.addVector(40 * look.xCoord, 40 * look.yCoord, 40 * look.zCoord);
+        MovingObjectPosition block = wall(p.worldObj, eye, end);
+        Sword arrow = new Sword(BladeRules.Formation.NONE, at, 0, 1);
+        arrow.craft = true;
+        arrow.damage = damage;
+        arrow.roll = p.getRNG()
+            .nextFloat() * 360;
+        arrow.velocity = Sword.scaled(
+            at.subtract(block == null ? end : block.hitVec)
+                .normalize(),
+            3);
+        p.getEntityData()
+            .setBoolean("gtnhthing.fireArrowSide", !side);
+        add(arrow);
     }
 
     static int witherDelay(int index) {
@@ -228,7 +254,8 @@ final class PhantomVolley {
         int id, contacts;
         int ticks, flight, released = -1, life = 24;
         float damage;
-        boolean fire, basic, wither, judgement;
+        boolean fire, basic, wither, judgement, craft;
+        final java.util.Set<Integer> pierced = new java.util.HashSet<>();
 
         Sword(BladeRules.Formation kind, Vec3 pos, int index, int count) {
             this.kind = kind;
@@ -333,7 +360,8 @@ final class PhantomVolley {
                     velocity = facing;
                 }
             }
-            if (!basic && !wither && kind != BladeRules.Formation.BLISTERING) velocity = scaled(velocity, 1.1);
+            if (!basic && !wither && !craft && kind != BladeRules.Formation.BLISTERING)
+                velocity = scaled(velocity, 1.1);
             if (++flight > life) return true;
             Vec3 end = pos.addVector(velocity.xCoord, velocity.yCoord, velocity.zCoord);
             boolean done = collide(p, end, combat);
@@ -364,10 +392,38 @@ final class PhantomVolley {
                 double distance = box.isVecInside(pos) ? 0
                     : cross == null ? Double.MAX_VALUE : pos.distanceTo(cross.hitVec);
                 if (distance < best && !blocked(p.worldObj, pos, BladeCombat.eye(e))) {
+                    if (craft) {
+                        if (pierced.add(e.getEntityId()) && combat.magic(p, e, damage + e.getMaxHealth() * .5f)) {
+                            e.motionX = e.motionY = e.motionZ = 0;
+                            e.velocityChanged = true;
+                            BladeCombat.daunt(e);
+                        }
+                        continue;
+                    }
                     hit = e;
                     contact = distance == 0 || cross == null ? pos : cross.hitVec;
                     best = distance;
                 }
+            }
+            if (craft) {
+                if (wall == null) return false;
+                Vec3 center = stop.addVector(-velocity.xCoord * .001, -velocity.yCoord * .001, -velocity.zCoord * .001);
+                AxisAlignedBB splash = AxisAlignedBB
+                    .getBoundingBox(
+                        center.xCoord,
+                        center.yCoord,
+                        center.zCoord,
+                        center.xCoord,
+                        center.yCoord,
+                        center.zCoord)
+                    .expand(3, 3, 3);
+                for (Object o : p.worldObj.getEntitiesWithinAABB(EntityLivingBase.class, splash)) {
+                    EntityLivingBase e = (EntityLivingBase) o;
+                    if (BladeCombat.allowed(p, e) && !blocked(p.worldObj, center, BladeCombat.eye(e))
+                        && pierced.add(e.getEntityId())) combat.magic(p, e, damage + e.getMaxHealth() * .5f);
+                }
+                p.worldObj.playSoundEffect(stop.xCoord, stop.yCoord, stop.zCoord, "random.explode", .7f, 1.6f);
+                return true;
             }
             if (kind == BladeRules.Formation.SPIRAL && velocity == null) {
                 if (hit != null && combat.magic(p, hit, Math.max(1, damage))) {

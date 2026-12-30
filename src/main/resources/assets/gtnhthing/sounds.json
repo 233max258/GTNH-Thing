@@ -1,0 +1,11 @@
+{
+  "blade.swing": {
+    "category": "player",
+    "sounds": [
+      {
+        "name": "blade/swingblade",
+        "stream": false
+      }
+    ]
+  }
+}
