@@ -87,6 +87,8 @@ final class PlatformPlan {
                     block = GameRegistry.findBlock("etfuturum", parts[1]);
                     meta = 0;
                 }
+                // GTNH disables Et Futurum's prismarine module; Botania supplies the sea lantern.
+                if (block == null && path.equals("sea_lantern")) block = GameRegistry.findBlock("botania", "seaLamp");
             }
             if (block == null || block == Blocks.air || meta < 0 || meta > 15) throw new IOException(id + ":" + meta);
             return new State(block, meta);
