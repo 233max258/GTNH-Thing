@@ -27,6 +27,7 @@ final class PlatformPreview extends Gui {
     private static PlatformTile target;
     private static long last;
     private static float progress;
+    private static String lastError;
 
     static void brackets(PlatformTile t) {
         GL11.glColor4f(.4f, .65f, 1, .85f + .15f * (float) Math.sin(MC.thePlayer.ticksExisted * .25));
@@ -102,6 +103,11 @@ final class PlatformPreview extends Gui {
         try {
             p = PlatformPlan.builtin(mode);
         } catch (IOException ex) {
+            if (!String.valueOf(ex.getMessage())
+                .equals(lastError)) {
+                lastError = String.valueOf(ex.getMessage());
+                cpw.mods.fml.common.FMLLog.warning("Platform preview: %s", ex.getMessage());
+            }
             return;
         }
         int r = x + 120, b = y + height, l = x + 7, v = y + 17, end = r - 7, bottom = b - 19;
