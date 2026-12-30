@@ -88,7 +88,18 @@ final class PlatformPlan {
                     meta = 0;
                 }
                 // GTNH disables Et Futurum's prismarine module; Botania supplies the sea lantern.
-                if (block == null && path.equals("sea_lantern")) block = GameRegistry.findBlock("botania", "seaLamp");
+                // Its registry key is "Botania:seaLamp" (capitalised mod id), so match the key
+                // case-insensitively instead of guessing the mod id.
+                if (block == null && path.equals("sea_lantern")) {
+                    for (Object key : Block.blockRegistry.getKeys()) {
+                        String name = String.valueOf(key);
+                        if (name.toLowerCase(java.util.Locale.ROOT)
+                            .endsWith(":sealamp")) {
+                            block = Block.getBlockFromName(name);
+                            if (block != null) break;
+                        }
+                    }
+                }
             }
             if (block == null || block == Blocks.air || meta < 0 || meta > 15) throw new IOException(id + ":" + meta);
             return new State(block, meta);
