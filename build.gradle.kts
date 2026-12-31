@@ -3,7 +3,7 @@ plugins {
 }
 
 // Working copy is not a git clone, so git-based versioning is disabled (see gradle.properties).
-extra["modVersion"] = "0.1.123"
+extra["modVersion"] = "0.1.124"
 
 apply(from = "gradle/embedded-blades.gradle")
 

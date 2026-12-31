@@ -24,6 +24,9 @@ public class ClientProxy extends CommonProxy {
         com.gtnhthing.blade.BladeInput.register();
         net.minecraftforge.common.MinecraftForge.EVENT_BUS.register(new com.gtnhthing.storage.StoreTooltips());
         com.gtnhthing.client.WcwtKeys.register();
+        if (Loader.isModLoaded("bogosorter")) {
+            com.gtnhthing.integration.AltTransferClient.register();
+        }
         if (Loader.isModLoaded("EnderIO")) {
             com.gtnhthing.eio.client.EioTuneKeys.register();
         }

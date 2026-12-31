@@ -67,6 +67,8 @@ public final class WcwtNetwork {
             com.gtnhthing.eio.network.PacketEioTuneState.class,
             14,
             Side.CLIENT);
+        // Alt+left-click on the storage / AE terminals moves every matching stack at once.
+        CHANNEL.registerMessage(PacketAltTransfer.Handler.class, PacketAltTransfer.class, 15, Side.SERVER);
         // The other direction only: provider positions live on the server, so the client asks and the
         // answer comes back here (1.21's highlight button needs AE2's block highlighter on the client).
     }

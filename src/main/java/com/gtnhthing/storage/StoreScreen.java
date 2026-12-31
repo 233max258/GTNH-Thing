@@ -103,6 +103,29 @@ public final class StoreScreen extends GuiContainer {
         return pos < matched ? mapped[pos] : -1;
     }
 
+    /**
+     * Alt+左键的客户端目标判定：存储格 → 同类存入；玩家物品栏格 → 同类取回。
+     * 返回 true 表示这次点击已被接管，不应再交给普通点击或 BogoSorter。
+     */
+    public boolean altClick(int x, int y) {
+        if (configuring || mc.thePlayer == null || mc.thePlayer.inventory.getItemStack() != null) return false;
+        int cell = cellAt(x, y);
+        if (cell >= 0) {
+            if (menu.tile.stacks[cell] == null && menu.samples[cell] == null) return false;
+            com.gtnhthing.network.PacketAltTransfer.sendStore(menu.windowId, true, cell);
+            return true;
+        }
+        int u = x - guiLeft, v = y - guiTop;
+        for (int i = 0; i < 36; i++) {
+            Slot s = menu.getSlot(menu.cells + i);
+            if (!inside(u, v, s.xDisplayPosition, s.yDisplayPosition, 16, 16)) continue;
+            if (!s.getHasStack()) return false;
+            com.gtnhthing.network.PacketAltTransfer.sendStore(menu.windowId, false, menu.cells + i);
+            return true;
+        }
+        return false;
+    }
+
     private void selectCell(int x, int y) {
         if (distributing == null || distribution.cardinality() >= distributing.stackSize) return;
         int id = cellAt(x, y);

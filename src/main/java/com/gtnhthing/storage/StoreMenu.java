@@ -349,6 +349,86 @@ public final class StoreMenu extends Container {
         } else if (id >= 0 && id < cells) amounts[id] = (amounts[id] & ~65535) | (v & 65535);
     }
 
+    /**
+     * Alt+左键的同类整批转移：点存储格把物品栏里同类物品全送入存储，点物品栏格把存储里同类物品
+     * 全取回。与 GTNH 箱子上的 BogoSorter Move All Same 语义一致，但存储格不是普通可写槽位，所以
+     * 由服务端直接操作存储。
+     */
+    public void altTransfer(EntityPlayerMP p, int slot, boolean toStorage) {
+        if (!canInteractWith(p) || p.inventory.getItemStack() != null) return;
+        if (slot < 0 || slot >= inventorySlots.size()) return;
+        boolean moved = false;
+        if (toStorage) {
+            if (slot >= cells) return;
+            ItemStack sample = tile.stacks[slot] != null ? tile.stacks[slot] : tile.memory[slot];
+            if (sample == null) return;
+            for (int i = 0; i < 36; i++) {
+                ItemStack stack = p.inventory.getStackInSlot(i);
+                if (!StoreTile.same(sample, stack)) continue;
+                int n = tile.insert(stack);
+                if (n <= 0) continue;
+                p.inventory.decrStackSize(i, n);
+                moved = true;
+            }
+        } else {
+            if (slot < cells || slot >= cells + 36) return;
+            ItemStack sample = getSlot(slot).getStack();
+            if (sample == null) return;
+            int room = inventoryRoom(p.inventory, sample);
+            for (int i = 0; i < cells && room > 0; i++) {
+                ItemStack stored = tile.stacks[i];
+                if (stored == null || !StoreTile.same(stored, sample)) continue;
+                int have = tile.count(i);
+                if (have <= 0) continue;
+                int added = addToInventory(p.inventory, stored, Math.min(have, room));
+                if (added <= 0) break;
+                tile.put(i, stored, have - added);
+                tile.markDirty();
+                room -= added;
+                moved = true;
+            }
+        }
+        if (!moved) return;
+        p.inventory.markDirty();
+        detectAndSendChanges();
+        p.playerNetServerHandler.sendPacket(new S2FPacketSetSlot(-1, -1, p.inventory.getItemStack()));
+    }
+
+    private static int inventoryRoom(net.minecraft.entity.player.InventoryPlayer inv, ItemStack sample) {
+        int cap = Math.min(64, Math.min(sample.getMaxStackSize(), inv.getInventoryStackLimit()));
+        if (cap <= 0) return 0;
+        int room = 0;
+        for (int i = 0; i < 36 && i < inv.mainInventory.length; i++) {
+            ItemStack stack = inv.mainInventory[i];
+            if (stack == null) room += cap;
+            else if (StoreTile.same(stack, sample))
+                room += Math.max(0, Math.min(cap, stack.getMaxStackSize()) - stack.stackSize);
+        }
+        return room;
+    }
+
+    private static int addToInventory(net.minecraft.entity.player.InventoryPlayer inv, ItemStack type, int count) {
+        int cap = Math.min(64, Math.min(type.getMaxStackSize(), inv.getInventoryStackLimit()));
+        int left = count;
+        for (int pass = 0; pass < 2 && left > 0; pass++) {
+            for (int i = 0; i < 36 && i < inv.mainInventory.length && left > 0; i++) {
+                ItemStack stack = inv.mainInventory[i];
+                if (pass == 0) {
+                    if (stack == null || !StoreTile.same(stack, type)) continue;
+                    int add = Math.min(left, Math.max(0, Math.min(cap, stack.getMaxStackSize()) - stack.stackSize));
+                    if (add <= 0) continue;
+                    stack.stackSize += add;
+                    left -= add;
+                } else if (stack == null) {
+                    int add = Math.min(left, cap);
+                    inv.mainInventory[i] = StoreTile.copy(type, add);
+                    left -= add;
+                }
+            }
+        }
+        return count - left;
+    }
+
     void wheel(EntityPlayerMP p, int id, boolean take) {
         if (id < 0 || id >= cells || p.inventory.getItemStack() != null) return;
         ItemStack type = tile.stacks[id] != null ? tile.stacks[id] : tile.memory[id];
